@@ -1,0 +1,668 @@
+// Deterministic 60 Hz arena prototype for design/caveirinha/COMBATE-E-MOVIMENTACAO.md.
+export const STEP_MS = 1000 / 60
+
+export const ARENA = {
+  width: 960,
+  height: 540,
+  floor: 448,
+  left: 28,
+  right: 932,
+  platforms: [
+    { x: 258, y: 354, width: 150, height: 14 },
+    { x: 548, y: 318, width: 126, height: 14 },
+  ],
+}
+
+export const ATTACKS = {
+  'f-01': {
+    name: 'Arco de entrada', startup: 8, active: 4, recovery: 11, damage: 12,
+    reach: 82, top: -51, bottom: -9, cancel: [3, 9], next: 'f-02', recoil: 2.4,
+  },
+  'f-02': {
+    name: 'Retorno', startup: 7, active: 4, recovery: 10, damage: 13,
+    reach: 85, top: -48, bottom: 0, cancel: [3, 8], next: 'f-03', recoil: 2.8,
+    dodge: [6, 9],
+  },
+  'f-03': {
+    name: 'Arco terminal', startup: 13, active: 5, recovery: 18, damage: 18,
+    reach: 104, top: -47, bottom: 7, recoil: 5.4, dodge: [12, 17],
+  },
+  'f-04': {
+    name: 'Elevador', startup: 10, active: 4, recovery: 12, damage: 9,
+    reach: 74, top: -75, bottom: 0, jump: [2, 7], recoil: 0.5, launch: true,
+  },
+  'f-05': {
+    name: 'Corte aéreo', startup: 7, active: 4, recovery: 12, damage: 11,
+    reach: 80, top: -52, bottom: 17, cancel: [4, 8], next: 'f-06',
+    recoil: 1.3, sustain: true,
+  },
+  'f-06': {
+    name: 'Mergulho', startup: 9, active: 16, recovery: 16, damage: 15,
+    reach: 61, top: -25, bottom: 24, recoil: 4.3, dive: true,
+  },
+  'f-07': {
+    name: 'Contra de foice', startup: 6, active: 4, recovery: 12, damage: 20,
+    reach: 78, top: -54, bottom: 2, recoil: 4.4, counter: true,
+  },
+  'd-01': {
+    name: 'Estocada', startup: 4, active: 3, recovery: 8, damage: 7,
+    reach: 46, top: -38, bottom: -11, cancel: [2, 7], next: 'd-02', dodge: [4, 7],
+    recoil: 0.8, advance: 1.4,
+  },
+  'd-02': {
+    name: 'Corte de volta', startup: 5, active: 3, recovery: 10, damage: 8,
+    reach: 43, top: -46, bottom: -3, dodge: [3, 8], jump: [3, 8], recoil: 1.4,
+  },
+  'd-03': {
+    name: 'Precisão aérea', startup: 5, active: 3, recovery: 8, damage: 8,
+    reach: 49, top: -42, bottom: 13, recoil: 1.1, sustain: true,
+  },
+  'd-04': {
+    name: 'Entrada de troca', startup: 6, active: 3, recovery: 9, damage: 8,
+    reach: 54, top: -42, bottom: -7, cancel: [4, 8], next: 'd-02',
+    recoil: 1.3, advance: 2.2,
+  },
+  'd-05': {
+    name: 'Contra e reposição', startup: 4, active: 3, recovery: 8, damage: 14,
+    reach: 46, top: -43, bottom: -6, recoil: 2.2, counter: true,
+  },
+}
+
+const MOTION = {
+  speed: 4.8,
+  groundAcceleration: 0.86,
+  airAcceleration: 0.51,
+  friction: 0.88,
+  gravity: 0.73,
+  maxFall: 13,
+  firstJump: -11.9,
+  secondJump: -10.15,
+  launchJump: -10.5,
+  shortJumpLimit: -5.4,
+  coyoteTicks: 5,
+  inputTicks: 7,
+  dodgeDuration: 22,
+  dodgeFirstProtectedTick: 4,
+  dodgeLastProtectedTick: 9,
+  hurtDuration: 18,
+  hurtProtection: 25,
+  parryDuration: 8,
+  parryCancelTick: 5,
+  parryFirstTick: 2,
+  parryLastTick: 6,
+  parryCounterTicks: 20,
+  swapDuration: 9,
+}
+
+const ENEMY_MOVES = {
+  'q-lunge': { warning: 26, active: 5, recovery: 21, reach: 51, top: -45, bottom: 2, damage: 12, speed: 2.6 },
+  'boss-sweep': { warning: 34, active: 6, recovery: 32, reach: 112, top: -58, bottom: 4, damage: 19, speed: 1.2 },
+  'boss-charge': { warning: 31, active: 11, recovery: 30, reach: 80, top: -74, bottom: 1, damage: 22, speed: 7 },
+  'boss-fissure': {
+    warning: 37, active: 9, recovery: 34, reach: 150, top: -23, bottom: 4,
+    damage: 24, speed: 0, unblockable: true,
+  },
+}
+
+const bufferedActions = ['jump', 'attack', 'dodge', 'guard', 'swap']
+const approach = (value, target, amount) =>
+  value + Math.sign(target - value) * Math.min(Math.abs(target - value), amount)
+const limit = (value, min, max) => Math.max(min, Math.min(max, value))
+
+function actor(x, w, h, hp, facing) {
+  return {
+    x, y: ARENA.floor, w, h, hp, maxHp: hp, facing,
+    vx: 0, vy: 0, grounded: true, state: 'idle', stateTick: 0,
+    attackId: null, attackBox: null,
+  }
+}
+
+function enemy(id, kind, x, width, height, hp) {
+  return {
+    ...actor(x, width, height, hp, -1),
+    id, kind, cooldown: 0, pattern: 0, phase: 1,
+    hitPlayer: false, unblockable: false, sustainCount: 0,
+  }
+}
+
+export function createSimulation() {
+  return {
+    tick: 0,
+    player: {
+      ...actor(128, 30, 54, 100, 1),
+      weapon: 'foice', combo: 0, comboTicks: 0, parryWindow: 0,
+      invulnerable: 0, dodgeDirection: 1, coyote: 0, jumps: 0, boostJump: false,
+      attackHits: new Set(), counterTicks: 0, swapFollowup: false,
+      queuedSwapStrike: false, forcedRecovery: false, jumpHeld: false, airChainSwap: false,
+    },
+    enemies: [
+      enemy('quiumba-1', 'quiumba', 377, 36, 44, 38),
+      enemy('guardiao-1', 'guardiao', 759, 52, 76, 86),
+    ],
+    events: [],
+    outcome: 'playing',
+    hitstop: 0,
+    previous: {},
+    buffered: {},
+  }
+}
+
+function event(sim, type, source, details = {}) {
+  sim.events.push({
+    type, x: source.x, y: source.y, facing: source.facing,
+    id: source.id ?? 'player', ...details,
+  })
+}
+
+function setState(entity, state) {
+  entity.state = state
+  entity.stateTick = 0
+  entity.attackId = null
+  entity.attackBox = null
+}
+
+function freeState(player) {
+  if (player.grounded) return Math.abs(player.vx) > 0.2 ? 'run' : 'idle'
+  return player.vy < 0 ? 'jump' : 'fall'
+}
+
+function releasePlayer(player) {
+  setState(player, freeState(player))
+}
+
+function onGroundAction(player, state) {
+  setState(player, state)
+  player.vx = 0
+}
+
+function overlaps(a, b) {
+  return a.x < b.x + b.width && a.x + a.width > b.x
+    && a.y < b.y + b.height && a.y + a.height > b.y
+}
+
+function bodyBox(entity) {
+  return { x: entity.x - entity.w / 2, y: entity.y - entity.h, width: entity.w, height: entity.h }
+}
+
+function hitBox(entity, move, fromX = entity.x) {
+  const start = entity.facing === 1
+    ? Math.min(fromX, entity.x) - 3
+    : Math.min(fromX, entity.x) - move.reach
+  return {
+    x: start,
+    y: entity.y + move.top,
+    width: move.reach + 3 + Math.abs(entity.x - fromX),
+    height: move.bottom - move.top,
+  }
+}
+
+function moveActor(entity) {
+  const startY = entity.y
+  entity.x = limit(entity.x + entity.vx, ARENA.left + entity.w / 2, ARENA.right - entity.w / 2)
+  entity.y += entity.vy
+  entity.grounded = false
+  if (entity.vy < 0) return
+
+  let surface = ARENA.floor
+  for (const platform of ARENA.platforms) {
+    const over = entity.x + entity.w / 2 > platform.x && entity.x - entity.w / 2 < platform.x + platform.width
+    if (over && startY <= platform.y && entity.y >= platform.y && platform.y < surface) {
+      surface = platform.y
+    }
+  }
+  if (entity.y >= surface) {
+    entity.y = surface
+    entity.vy = 0
+    entity.grounded = true
+  }
+}
+
+function edge(sim, input, action) {
+  return Boolean(input.pressed?.[action] || (input[action] && !sim.previous[action]))
+}
+
+function collectInput(sim, input) {
+  for (const action of bufferedActions) {
+    if (edge(sim, input, action)) {
+      sim.buffered[action] = { ticks: MOTION.inputTicks, up: Boolean(input.up), down: Boolean(input.down) }
+    }
+  }
+  sim.previous = {
+    jump: Boolean(input.jump), attack: Boolean(input.attack), dodge: Boolean(input.dodge),
+    guard: Boolean(input.guard), swap: Boolean(input.swap), reset: Boolean(input.reset),
+  }
+}
+
+function ageBuffer(sim) {
+  for (const action of bufferedActions) {
+    const queued = sim.buffered[action]
+    if (!queued) continue
+    queued.ticks -= 1
+    if (queued.ticks <= 0) delete sim.buffered[action]
+  }
+}
+
+function inWindow(tick, window) {
+  return window != null && tick >= window[0] && tick <= window[1]
+}
+
+function recoveryTick(player, move) {
+  return player.stateTick - move.startup - move.active + 1
+}
+
+function isGroundFree(player) {
+  return player.state === 'idle' || player.state === 'run'
+}
+
+function isFree(player) {
+  return isGroundFree(player) || player.state === 'jump' || player.state === 'fall'
+}
+
+function startAttack(player, id) {
+  setState(player, 'attack')
+  player.attackId = id
+  player.attackHits = new Set()
+  player.forcedRecovery = false
+  player.counterTicks = 0
+  player.swapFollowup = false
+}
+
+function basicAttack(player, command) {
+  if (player.counterTicks > 0 && player.grounded) return player.weapon === 'foice' ? 'f-07' : 'd-05'
+  if (player.weapon === 'daga') {
+    if (!player.grounded) return 'd-03'
+    return player.swapFollowup ? 'd-04' : 'd-01'
+  }
+  if (!player.grounded) return command.down ? 'f-06' : 'f-05'
+  return command.up ? 'f-04' : 'f-01'
+}
+
+function jump(sim, pursuit) {
+  const player = sim.player
+  const first = player.grounded || player.coyote > 0
+  if (!first && player.jumps >= 2) return false
+  setState(player, 'jump')
+  player.jumps = first ? 1 : 2
+  player.vy = pursuit ? MOTION.launchJump : first ? MOTION.firstJump : MOTION.secondJump
+  player.coyote = 0
+  player.grounded = false
+  player.boostJump = true
+  player.jumpHeld = true
+  event(sim, 'jump', player, { count: player.jumps, pursuit })
+  return true
+}
+
+function swap(sim, chain) {
+  const player = sim.player
+  setState(player, 'swap')
+  player.weapon = player.weapon === 'foice' ? 'daga' : 'foice'
+  player.swapFollowup = chain && player.weapon === 'daga'
+  player.queuedSwapStrike = chain
+  if (chain && !player.grounded) player.airChainSwap = true
+  if (!chain) player.counterTicks = 0
+  event(sim, 'swap', player, { weapon: player.weapon })
+}
+
+function updatePlayerState(sim, input, direction) {
+  const player = sim.player
+  if (player.invulnerable > 0) player.invulnerable -= 1
+  if (player.counterTicks > 0) player.counterTicks -= 1
+  if (player.comboTicks > 0) {
+    player.comboTicks -= 1
+    if (!player.comboTicks) player.combo = 0
+  }
+  player.parryWindow = 0
+  if (player.state === 'hurt' && player.stateTick >= MOTION.hurtDuration) releasePlayer(player)
+  if (player.state === 'dodge' && player.stateTick >= MOTION.dodgeDuration) releasePlayer(player)
+  if (player.state === 'parry' && player.stateTick >= MOTION.parryDuration) releasePlayer(player)
+  if (player.state === 'swap' && player.stateTick >= MOTION.swapDuration) {
+    releasePlayer(player)
+    if (player.queuedSwapStrike) {
+      player.queuedSwapStrike = false
+      startAttack(player, basicAttack(player, {}))
+      return
+    }
+  }
+  if (player.state === 'guard' && !input.guard && player.stateTick > MOTION.parryLastTick) releasePlayer(player)
+  if (player.state === 'attack') {
+    const move = ATTACKS[player.attackId]
+    if (player.stateTick >= move.startup + move.active + move.recovery) releasePlayer(player)
+  }
+
+  const activeMove = player.state === 'attack' ? ATTACKS[player.attackId] : null
+  const recovery = activeMove ? recoveryTick(player, activeMove) : 0
+  const confirmed = player.attackHits.size > 0
+  const free = isFree(player)
+  if (free && direction) player.facing = direction
+
+  if (sim.buffered.dodge && player.grounded && (free || inWindow(recovery, activeMove?.dodge))) {
+    delete sim.buffered.dodge
+    onGroundAction(player, 'dodge')
+    player.dodgeDirection = direction || player.facing
+    player.facing = player.dodgeDirection
+    event(sim, 'dodge', player)
+    return
+  }
+  if (sim.buffered.guard && isGroundFree(player)) {
+    delete sim.buffered.guard
+    onGroundAction(player, 'guard')
+    return
+  }
+  const chainSwap = confirmed && inWindow(recovery, [6, 9])
+    && (player.grounded || !player.airChainSwap)
+  if (sim.buffered.swap && (free || chainSwap)) {
+    delete sim.buffered.swap
+    swap(sim, !free)
+    return
+  }
+
+  const pursuit = activeMove?.launch && confirmed
+  const canJump = free || (inWindow(recovery, activeMove?.jump) && (!activeMove.launch || pursuit))
+  if (sim.buffered.jump && canJump && jump(sim, pursuit)) delete sim.buffered.jump
+
+  const command = sim.buffered.attack
+  const parryFollowup = player.state === 'parry' && player.stateTick >= MOTION.parryCancelTick
+  if (command && (isFree(player) || parryFollowup)) {
+    delete sim.buffered.attack
+    startAttack(player, basicAttack(player, command))
+  } else if (command && activeMove?.next && inWindow(recovery, activeMove.cancel)) {
+    delete sim.buffered.attack
+    const launcher = command.up && player.weapon === 'foice' && player.grounded
+    startAttack(player, launcher ? 'f-04' : activeMove.next)
+  }
+}
+
+function movePlayer(sim, input, direction) {
+  const player = sim.player
+  const grounded = player.grounded
+  const move = player.state === 'attack' ? ATTACKS[player.attackId] : null
+  if (player.state === 'dodge') {
+    const speed = player.stateTick < 10 ? 6.1 : 2.1
+    player.vx = speed * player.dodgeDirection
+  } else if (move?.advance && player.stateTick < move.startup + move.active && grounded) {
+    player.vx = move.advance * player.facing
+  } else if (isFree(player) || (!grounded && player.state !== 'hurt' && !move?.dive)) {
+    const max = isFree(player) ? MOTION.speed : MOTION.speed * 0.7
+    const acceleration = grounded ? MOTION.groundAcceleration : MOTION.airAcceleration
+    player.vx = approach(player.vx, direction * max, direction ? acceleration : MOTION.friction)
+  } else {
+    player.vx = approach(player.vx, 0, player.state === 'hurt' ? 0.35 : 1.8)
+  }
+
+  if (move?.dive && player.stateTick >= move.startup && !grounded) {
+    player.vy = Math.max(player.vy, 9)
+    player.vx = player.facing * 3.8
+  }
+  if (player.boostJump && player.jumpHeld && !input.jump && player.vy < MOTION.shortJumpLimit) {
+    player.vy = MOTION.shortJumpLimit
+    player.boostJump = false
+  }
+  player.jumpHeld = Boolean(input.jump)
+  player.vy = Math.min(player.vy + MOTION.gravity, MOTION.maxFall)
+  moveActor(player)
+  if (player.grounded) {
+    player.coyote = MOTION.coyoteTicks
+    player.jumps = 0
+    player.boostJump = false
+    player.airChainSwap = false
+    if (!grounded) event(sim, 'land', player)
+  } else {
+    player.coyote = Math.max(0, player.coyote - 1)
+  }
+  if (isFree(player)) {
+    const next = freeState(player)
+    if (player.state !== next) setState(player, next)
+  }
+  if (player.state === 'guard' && inWindow(player.stateTick, [MOTION.parryFirstTick, MOTION.parryLastTick])) {
+    player.parryWindow = MOTION.parryLastTick - player.stateTick + 1
+  }
+  if (player.state === 'dodge' && inWindow(player.stateTick, [MOTION.dodgeFirstProtectedTick, MOTION.dodgeLastProtectedTick])) {
+    player.invulnerable = Math.max(player.invulnerable, 1)
+  }
+}
+
+function enemyMove(enemy) {
+  if (enemy.kind === 'quiumba') return 'q-lunge'
+  const sequence = enemy.phase === 1
+    ? ['boss-sweep', 'boss-charge', 'boss-fissure']
+    : ['boss-fissure', 'boss-charge', 'boss-sweep', 'boss-sweep']
+  return sequence[enemy.pattern % sequence.length]
+}
+
+function warningTicks(enemy, move) {
+  return move.warning - (enemy.phase === 2 ? 4 : 0)
+}
+
+function beginEnemyAttack(sim, enemy, id) {
+  setState(enemy, 'telegraph')
+  enemy.attackId = id
+  enemy.unblockable = Boolean(ENEMY_MOVES[id].unblockable)
+  enemy.hitPlayer = false
+  enemy.vx = 0
+  enemy.pattern += 1
+  event(sim, 'telegraph', enemy, { attackId: id, unblockable: enemy.unblockable })
+}
+
+function keepEnemyAttack(enemy, state) {
+  const id = enemy.attackId
+  setState(enemy, state)
+  enemy.attackId = id
+}
+
+function updateEnemy(sim, enemy, guardiaoAwake) {
+  if (enemy.state === 'dead') return
+  const previousX = enemy.x
+  const { player } = sim
+  enemy.stateTick += 1
+  enemy.cooldown = Math.max(0, enemy.cooldown - 1)
+  const move = ENEMY_MOVES[enemy.attackId]
+  if (enemy.state === 'telegraph' && enemy.stateTick >= warningTicks(enemy, move)) {
+    keepEnemyAttack(enemy, 'attack')
+    event(sim, 'swing', enemy, { attackId: enemy.attackId })
+  } else if (enemy.state === 'attack' && enemy.stateTick >= move.active) {
+    keepEnemyAttack(enemy, 'recover')
+  } else if (enemy.state === 'recover' && enemy.stateTick >= move.recovery) {
+    setState(enemy, 'idle')
+    enemy.cooldown = enemy.phase === 2 ? 9 : 14
+  } else if (enemy.state === 'hurt' && enemy.stateTick >= (enemy.kind === 'guardiao' ? 14 : 9)) {
+    setState(enemy, enemy.grounded ? 'idle' : 'airborne')
+    enemy.cooldown = Math.max(enemy.cooldown, 9)
+  }
+
+  switch (enemy.state) {
+    case 'idle':
+    case 'walk': {
+      const dx = player.x - enemy.x
+      const candidate = enemyMove(enemy)
+      const next = ENEMY_MOVES[candidate]
+      const awake = enemy.kind === 'quiumba' || guardiaoAwake
+      const canReach = Math.abs(dx) < next.reach + (candidate === 'boss-charge' ? 42 : 6)
+      const nearHeight = Math.abs(player.y - enemy.y) < 50
+      enemy.facing = Math.sign(dx) || enemy.facing
+      if (awake && canReach && nearHeight && enemy.cooldown === 0) {
+        beginEnemyAttack(sim, enemy, candidate)
+      } else if (awake && !canReach) {
+        if (enemy.state !== 'walk') setState(enemy, 'walk')
+        const speed = enemy.kind === 'quiumba' ? 2.25 : enemy.phase === 2 ? 2.45 : 1.8
+        enemy.vx = speed * enemy.facing
+      } else {
+        if (enemy.state !== 'idle') setState(enemy, 'idle')
+        enemy.vx = 0
+      }
+      break
+    }
+    case 'attack':
+      enemy.vx = move.speed * enemy.facing
+      break
+    case 'hurt':
+    case 'airborne':
+      enemy.vx = approach(enemy.vx, 0, 0.32)
+      break
+    default:
+      enemy.vx = 0
+  }
+
+  enemy.vy = Math.min(enemy.vy + MOTION.gravity, MOTION.maxFall)
+  moveActor(enemy)
+  if (enemy.grounded) {
+    enemy.sustainCount = 0
+    if (enemy.state === 'airborne') {
+      setState(enemy, 'recover')
+      enemy.attackId = enemy.kind === 'quiumba' ? 'q-lunge' : 'boss-sweep'
+    }
+  }
+  enemy.attackBox = enemy.state === 'attack' || enemy.state === 'telegraph'
+    ? hitBox(enemy, ENEMY_MOVES[enemy.attackId], previousX)
+    : null
+}
+
+function damageEnemy(sim, enemy, move) {
+  const { player } = sim
+  player.attackHits.add(enemy.id)
+  player.combo += 1
+  player.comboTicks = 72
+  enemy.hp = Math.max(0, enemy.hp - move.damage)
+  sim.hitstop = Math.max(sim.hitstop, move.counter ? 4 : 2)
+  event(sim, 'hit', enemy, {
+    attackId: player.attackId, damage: move.damage, combo: player.combo,
+    launched: enemy.kind === 'quiumba' && Boolean(move.launch),
+  })
+  if (!enemy.hp) {
+    setState(enemy, 'dead')
+    event(sim, 'defeat', enemy)
+    return
+  }
+  if (enemy.kind === 'guardiao') {
+    if (enemy.phase === 1 && enemy.hp * 2 <= enemy.maxHp) {
+      enemy.phase = 2
+      enemy.pattern = 0
+      event(sim, 'phase', enemy, { phase: 2 })
+    }
+    if (move.counter && enemy.state !== 'attack' && enemy.state !== 'telegraph') {
+      setState(enemy, 'hurt')
+    }
+    return
+  }
+  setState(enemy, 'hurt')
+  enemy.vx = player.facing * move.recoil
+  if (move.launch && enemy.grounded) {
+    enemy.vy = -9.6
+    enemy.grounded = false
+    enemy.sustainCount = 0
+  } else if (!enemy.grounded && move.sustain && enemy.sustainCount < 2) {
+    enemy.vy = -3.8
+    enemy.sustainCount += 1
+  } else if (!enemy.grounded && (move.dive || enemy.sustainCount >= 2)) {
+    enemy.vy = Math.max(enemy.vy, 4)
+  }
+}
+
+function resolvePlayerAttack(sim, previousX, landed) {
+  const { player } = sim
+  if (player.state !== 'attack') return
+  const move = ATTACKS[player.attackId]
+  const active = player.stateTick >= move.startup && player.stateTick < move.startup + move.active
+  player.attackBox = null
+  if (active && !player.forcedRecovery) {
+    if (player.stateTick === move.startup) event(sim, 'swing', player, { attackId: player.attackId })
+    player.attackBox = hitBox(player, move, previousX)
+    for (const enemy of sim.enemies) {
+      if (enemy.hp && !player.attackHits.has(enemy.id) && overlaps(player.attackBox, bodyBox(enemy))) {
+        damageEnemy(sim, enemy, move)
+      }
+    }
+  }
+  if (move.dive && landed && player.stateTick < move.startup + move.active) {
+    player.stateTick = move.startup + move.active - 1
+    player.forcedRecovery = true
+  }
+}
+
+function damagePlayer(sim, enemy, move) {
+  const { player } = sim
+  const front = Math.sign(enemy.x - player.x) === player.facing
+  const canGuard = player.state === 'guard' && front && !move.unblockable
+  if (canGuard && player.parryWindow) {
+    onGroundAction(player, 'parry')
+    player.parryWindow = 0
+    player.counterTicks = MOTION.parryCounterTicks
+    const attackId = enemy.attackId
+    keepEnemyAttack(enemy, 'recover')
+    sim.hitstop = Math.max(sim.hitstop, 4)
+    event(sim, 'parry', player, { attackerId: enemy.id, attackId })
+    return
+  }
+  if (canGuard) {
+    player.hp = Math.max(1, player.hp - Math.max(1, Math.floor(move.damage * 0.22)))
+    player.vx = enemy.facing * 2.6
+    player.invulnerable = 10
+    event(sim, 'guard', player, { attackerId: enemy.id })
+    return
+  }
+  player.hp = Math.max(0, player.hp - move.damage)
+  player.attackHits.clear()
+  player.counterTicks = 0
+  player.queuedSwapStrike = false
+  player.swapFollowup = false
+  setState(player, player.hp ? 'hurt' : 'dead')
+  player.vx = enemy.facing * 4.8
+  player.vy = -4
+  player.invulnerable = MOTION.hurtProtection
+  player.combo = 0
+  player.comboTicks = 0
+  event(sim, 'hurt', player, { attackerId: enemy.id, damage: move.damage })
+}
+
+function resolveEnemyAttacks(sim) {
+  for (const enemy of sim.enemies) {
+    if (!sim.player.hp) break
+    if (enemy.state === 'attack' && enemy.attackBox && !enemy.hitPlayer
+      && overlaps(enemy.attackBox, bodyBox(sim.player))) {
+      if (sim.player.invulnerable > 0) continue
+      enemy.hitPlayer = true
+      damagePlayer(sim, enemy, ENEMY_MOVES[enemy.attackId])
+    }
+  }
+}
+
+// The caller retains sim and supplies held booleans or optional one-step pressed edges.
+// events belongs to this call and should be consumed before the next step.
+export function step(sim, input = {}) {
+  sim.events = []
+  if (edge(sim, input, 'reset')) {
+    Object.assign(sim, createSimulation())
+    sim.previous.reset = Boolean(input.reset)
+    event(sim, 'reset', sim.player)
+    return sim
+  }
+  collectInput(sim, input)
+  if (sim.outcome !== 'playing') return sim
+  sim.tick += 1
+  if (sim.hitstop > 0) {
+    sim.hitstop -= 1
+    return sim
+  }
+
+  const { player } = sim
+  const previousX = player.x
+  const wasGrounded = player.grounded
+  const direction = Number(Boolean(input.right)) - Number(Boolean(input.left))
+  player.stateTick += 1
+  updatePlayerState(sim, input, direction)
+  movePlayer(sim, input, direction)
+  const guardiaoAwake = sim.enemies.every(enemy =>
+    enemy.kind !== 'quiumba' || enemy.hp === 0) || player.x >= 672
+  for (const enemy of sim.enemies) updateEnemy(sim, enemy, guardiaoAwake)
+  resolveEnemyAttacks(sim)
+  if (player.hp) resolvePlayerAttack(sim, previousX, !wasGrounded && player.grounded)
+  ageBuffer(sim)
+
+  if (!player.hp) {
+    sim.outcome = 'lost'
+    event(sim, 'loss', player)
+  } else if (sim.enemies.every(enemy => enemy.hp === 0)) {
+    sim.outcome = 'won'
+    event(sim, 'victory', player)
+  }
+  return sim
+}
