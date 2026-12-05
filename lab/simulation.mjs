@@ -1,5 +1,6 @@
 // Deterministic 60 Hz arena prototype for design/caveirinha/COMBATE-E-MOVIMENTACAO.md.
 export const STEP_MS = 1000 / 60
+export const DODGE_TICKS = 19
 
 export const ARENA = {
   width: 960,
@@ -16,7 +17,7 @@ export const ARENA = {
 export const ATTACKS = {
   'f-01': {
     name: 'Arco de entrada', startup: 8, active: 4, recovery: 11, damage: 12,
-    reach: 82, top: -51, bottom: -9, cancel: [3, 9], next: 'f-02', recoil: 2.4,
+    reach: 82, top: -51, bottom: -9, cancel: [3, 9], next: 'f-02', recoil: 2.4, dodge: [4, 9],
   },
   'f-02': {
     name: 'Retorno', startup: 7, active: 4, recovery: 10, damage: 13,
@@ -69,21 +70,25 @@ export const ATTACKS = {
 }
 
 const MOTION = {
-  speed: 4.8,
-  groundAcceleration: 0.86,
-  airAcceleration: 0.51,
-  friction: 0.88,
+  speed: 5.0,
+  groundAcceleration: 1.56,
+  groundBrake: 2.06,
+  reverseAcceleration: 2.58,
+  airAcceleration: 0.92,
+  airBrake: 0.48,
   gravity: 0.73,
-  maxFall: 13,
-  firstJump: -11.9,
-  secondJump: -10.15,
-  launchJump: -10.5,
-  shortJumpLimit: -5.4,
+  fallGravity: 0.95,
+  maxFall: 15,
+  firstJump: -13.2,
+  secondJump: -10.75,
+  launchJump: -11.4,
+  shortJumpLimit: -5.65,
+  shortJumpMinTicks: 3,
   coyoteTicks: 5,
   inputTicks: 7,
-  dodgeDuration: 22,
-  dodgeFirstProtectedTick: 4,
-  dodgeLastProtectedTick: 9,
+  dodgeExitTick: 15,
+  dodgeFirstProtectedTick: 2,
+  dodgeLastProtectedTick: 10,
   hurtDuration: 18,
   hurtProtection: 25,
   parryDuration: 8,
@@ -121,7 +126,7 @@ function enemy(id, kind, x, width, height, hp) {
   return {
     ...actor(x, width, height, hp, -1),
     id, kind, cooldown: 0, pattern: 0, phase: 1,
-    hitPlayer: false, unblockable: false, sustainCount: 0,
+    hitPlayer: false, unblockable: false, sustainCount: 0, hurtTicks: 9,
   }
 }
 
@@ -131,9 +136,9 @@ export function createSimulation() {
     player: {
       ...actor(128, 30, 54, 100, 1),
       weapon: 'foice', combo: 0, comboTicks: 0, parryWindow: 0,
-      invulnerable: 0, dodgeDirection: 1, coyote: 0, jumps: 0, boostJump: false,
-      attackHits: new Set(), counterTicks: 0, swapFollowup: false,
-      queuedSwapStrike: false, forcedRecovery: false, jumpHeld: false, airChainSwap: false,
+      invulnerable: 0, dodgeDirection: 1, coyote: 0, jumps: 0, boostJump: false, jumpAge: 0,
+      attackHits: new Set(), launchedTarget: false, counterTicks: 0, swapFollowup: false,
+      queuedSwapStrike: false, forcedRecovery: false, airChainSwap: false, airFloatUsed: false, airFloat: 0,
     },
     enemies: [
       enemy('quiumba-1', 'quiumba', 377, 36, 44, 38),
@@ -198,7 +203,9 @@ function hitBox(entity, move, fromX = entity.x) {
 
 function moveActor(entity) {
   const startY = entity.y
-  entity.x = limit(entity.x + entity.vx, ARENA.left + entity.w / 2, ARENA.right - entity.w / 2)
+  const nextX = entity.x + entity.vx
+  entity.x = limit(nextX, ARENA.left + entity.w / 2, ARENA.right - entity.w / 2)
+  if (entity.x !== nextX) entity.vx = 0
   entity.y += entity.vy
   entity.grounded = false
   if (entity.vy < 0) return
@@ -222,9 +229,15 @@ function edge(sim, input, action) {
 }
 
 function collectInput(sim, input) {
+  const { player } = sim
   for (const action of bufferedActions) {
     if (edge(sim, input, action)) {
-      sim.buffered[action] = { ticks: MOTION.inputTicks, up: Boolean(input.up), down: Boolean(input.down) }
+      const move = action === 'attack' && player.state === 'attack' ? ATTACKS[player.attackId] : null
+      const wait = move?.next ? move.startup + move.active + move.cancel[0] - 1 - player.stateTick : 0
+      sim.buffered[action] = {
+        ticks: Math.max(MOTION.inputTicks, wait + 1),
+        up: Boolean(input.up), down: Boolean(input.down),
+      }
     }
   }
   sim.previous = {
@@ -262,9 +275,15 @@ function startAttack(player, id) {
   setState(player, 'attack')
   player.attackId = id
   player.attackHits = new Set()
+  player.launchedTarget = false
   player.forcedRecovery = false
   player.counterTicks = 0
   player.swapFollowup = false
+  if (!player.grounded && !player.airFloatUsed && ATTACKS[id].sustain) {
+    player.airFloatUsed = true
+    player.airFloat = 6
+    player.vy = Math.min(player.vy, 2.4)
+  }
 }
 
 function basicAttack(player, command) {
@@ -287,7 +306,7 @@ function jump(sim, pursuit) {
   player.coyote = 0
   player.grounded = false
   player.boostJump = true
-  player.jumpHeld = true
+  player.jumpAge = 0
   event(sim, 'jump', player, { count: player.jumps, pursuit })
   return true
 }
@@ -313,7 +332,10 @@ function updatePlayerState(sim, input, direction) {
   }
   player.parryWindow = 0
   if (player.state === 'hurt' && player.stateTick >= MOTION.hurtDuration) releasePlayer(player)
-  if (player.state === 'dodge' && player.stateTick >= MOTION.dodgeDuration) releasePlayer(player)
+  if (player.state === 'dodge' && (
+    player.stateTick >= DODGE_TICKS || (player.stateTick >= MOTION.dodgeExitTick
+      && (sim.buffered.jump || sim.buffered.attack || sim.buffered.guard))
+  )) releasePlayer(player)
   if (player.state === 'parry' && player.stateTick >= MOTION.parryDuration) releasePlayer(player)
   if (player.state === 'swap' && player.stateTick >= MOTION.swapDuration) {
     releasePlayer(player)
@@ -335,7 +357,8 @@ function updatePlayerState(sim, input, direction) {
   const free = isFree(player)
   if (free && direction) player.facing = direction
 
-  if (sim.buffered.dodge && player.grounded && (free || inWindow(recovery, activeMove?.dodge))) {
+  if (sim.buffered.dodge && player.grounded
+    && (free || player.state === 'guard' || inWindow(recovery, activeMove?.dodge))) {
     delete sim.buffered.dodge
     onGroundAction(player, 'dodge')
     player.dodgeDirection = direction || player.facing
@@ -356,7 +379,7 @@ function updatePlayerState(sim, input, direction) {
     return
   }
 
-  const pursuit = activeMove?.launch && confirmed
+  const pursuit = activeMove?.launch && player.launchedTarget
   const canJump = free || (inWindow(recovery, activeMove?.jump) && (!activeMove.launch || pursuit))
   if (sim.buffered.jump && canJump && jump(sim, pursuit)) delete sim.buffered.jump
 
@@ -368,7 +391,8 @@ function updatePlayerState(sim, input, direction) {
   } else if (command && activeMove?.next && inWindow(recovery, activeMove.cancel)) {
     delete sim.buffered.attack
     const launcher = command.up && player.weapon === 'foice' && player.grounded
-    startAttack(player, launcher ? 'f-04' : activeMove.next)
+    const landed = player.grounded && activeMove.next === 'f-06'
+    startAttack(player, launcher ? 'f-04' : landed ? 'f-01' : activeMove.next)
   }
 }
 
@@ -377,36 +401,48 @@ function movePlayer(sim, input, direction) {
   const grounded = player.grounded
   const move = player.state === 'attack' ? ATTACKS[player.attackId] : null
   if (player.state === 'dodge') {
-    const speed = player.stateTick < 10 ? 6.1 : 2.1
+    const speed = player.stateTick <= 8 ? 7.8 : Math.max(1.2, 7.8 - (player.stateTick - 8) * 0.87)
     player.vx = speed * player.dodgeDirection
   } else if (move?.advance && player.stateTick < move.startup + move.active && grounded) {
     player.vx = move.advance * player.facing
   } else if (isFree(player) || (!grounded && player.state !== 'hurt' && !move?.dive)) {
     const max = isFree(player) ? MOTION.speed : MOTION.speed * 0.7
-    const acceleration = grounded ? MOTION.groundAcceleration : MOTION.airAcceleration
-    player.vx = approach(player.vx, direction * max, direction ? acceleration : MOTION.friction)
+    const reversing = direction && player.vx * direction < 0
+    const acceleration = grounded
+      ? direction ? (reversing ? MOTION.reverseAcceleration : MOTION.groundAcceleration) : MOTION.groundBrake
+      : direction ? MOTION.airAcceleration : MOTION.airBrake
+    player.vx = approach(player.vx, direction * max, acceleration)
   } else {
     player.vx = approach(player.vx, 0, player.state === 'hurt' ? 0.35 : 1.8)
   }
 
-  if (move?.dive && player.stateTick >= move.startup && !grounded) {
+  if (move?.dive && player.stateTick >= move.startup
+    && player.stateTick < move.startup + move.active && !grounded) {
+    player.airFloat = 0
     player.vy = Math.max(player.vy, 9)
     player.vx = player.facing * 3.8
   }
-  if (player.boostJump && player.jumpHeld && !input.jump && player.vy < MOTION.shortJumpLimit) {
+  player.jumpAge += 1
+  if (player.boostJump && player.jumpAge >= MOTION.shortJumpMinTicks && !input.jump
+    && player.vy < MOTION.shortJumpLimit) {
     player.vy = MOTION.shortJumpLimit
     player.boostJump = false
   }
-  player.jumpHeld = Boolean(input.jump)
-  player.vy = Math.min(player.vy + MOTION.gravity, MOTION.maxFall)
+  const freshGravity = player.vy < 0 ? MOTION.gravity : MOTION.fallGravity
+  const gravity = player.airFloat > 0 ? freshGravity * 0.48 : freshGravity
+  if (player.airFloat > 0) player.airFloat -= 1
+  player.vy = Math.min(player.vy + gravity, MOTION.maxFall)
+  const landingSpeed = player.vy
   moveActor(player)
   if (player.grounded) {
     player.coyote = MOTION.coyoteTicks
     player.jumps = 0
     player.boostJump = false
     player.airChainSwap = false
-    if (!grounded) event(sim, 'land', player)
-  } else {
+    player.airFloatUsed = false
+    player.airFloat = 0
+    if (!grounded) event(sim, 'land', player, { speed: landingSpeed, attackId: player.attackId })
+  } else if (!grounded) {
     player.coyote = Math.max(0, player.coyote - 1)
   }
   if (isFree(player)) {
@@ -464,7 +500,7 @@ function updateEnemy(sim, enemy, guardiaoAwake) {
   } else if (enemy.state === 'recover' && enemy.stateTick >= move.recovery) {
     setState(enemy, 'idle')
     enemy.cooldown = enemy.phase === 2 ? 9 : 14
-  } else if (enemy.state === 'hurt' && enemy.stateTick >= (enemy.kind === 'guardiao' ? 14 : 9)) {
+  } else if (enemy.state === 'hurt' && enemy.stateTick >= enemy.hurtTicks) {
     setState(enemy, enemy.grounded ? 'idle' : 'airborne')
     enemy.cooldown = Math.max(enemy.cooldown, 9)
   }
@@ -522,10 +558,13 @@ function damageEnemy(sim, enemy, move) {
   player.combo += 1
   player.comboTicks = 72
   enemy.hp = Math.max(0, enemy.hp - move.damage)
-  sim.hitstop = Math.max(sim.hitstop, move.counter ? 4 : 2)
+  const launched = enemy.kind === 'quiumba' && move.launch && enemy.grounded
+  if (launched) player.launchedTarget = true
+  const reaction = launched ? 'launch' : move.dive ? 'slam' : move.counter ? 'counter' : 'light'
+  sim.hitstop = Math.max(sim.hitstop, move.counter ? 4 : move.dive ? 3 : 2)
   event(sim, 'hit', enemy, {
     attackId: player.attackId, damage: move.damage, combo: player.combo,
-    launched: enemy.kind === 'quiumba' && Boolean(move.launch),
+    launched: Boolean(launched), reaction,
   })
   if (!enemy.hp) {
     setState(enemy, 'dead')
@@ -540,12 +579,14 @@ function damageEnemy(sim, enemy, move) {
     }
     if (move.counter && enemy.state !== 'attack' && enemy.state !== 'telegraph') {
       setState(enemy, 'hurt')
+      enemy.hurtTicks = 14
     }
     return
   }
   setState(enemy, 'hurt')
+  enemy.hurtTicks = launched || move.dive || move.counter ? 13 : 7 + Math.floor(move.recoil)
   enemy.vx = player.facing * move.recoil
-  if (move.launch && enemy.grounded) {
+  if (launched) {
     enemy.vy = -9.6
     enemy.grounded = false
     enemy.sustainCount = 0
@@ -562,9 +603,12 @@ function resolvePlayerAttack(sim, previousX, landed) {
   if (player.state !== 'attack') return
   const move = ATTACKS[player.attackId]
   const active = player.stateTick >= move.startup && player.stateTick < move.startup + move.active
+  const diveContact = move.dive && landed && player.stateTick < move.startup + move.active
   player.attackBox = null
-  if (active && !player.forcedRecovery) {
-    if (player.stateTick === move.startup) event(sim, 'swing', player, { attackId: player.attackId })
+  if ((active || diveContact) && !player.forcedRecovery) {
+    if (player.stateTick === move.startup || (diveContact && player.stateTick < move.startup)) {
+      event(sim, 'swing', player, { attackId: player.attackId })
+    }
     player.attackBox = hitBox(player, move, previousX)
     for (const enemy of sim.enemies) {
       if (enemy.hp && !player.attackHits.has(enemy.id) && overlaps(player.attackBox, bodyBox(enemy))) {
@@ -572,7 +616,7 @@ function resolvePlayerAttack(sim, previousX, landed) {
       }
     }
   }
-  if (move.dive && landed && player.stateTick < move.startup + move.active) {
+  if (diveContact) {
     player.stateTick = move.startup + move.active - 1
     player.forcedRecovery = true
   }
@@ -604,6 +648,8 @@ function damagePlayer(sim, enemy, move) {
   player.counterTicks = 0
   player.queuedSwapStrike = false
   player.swapFollowup = false
+  player.airFloat = 0
+  player.boostJump = false
   setState(player, player.hp ? 'hurt' : 'dead')
   player.vx = enemy.facing * 4.8
   player.vy = -4
@@ -618,9 +664,17 @@ function resolveEnemyAttacks(sim) {
     if (!sim.player.hp) break
     if (enemy.state === 'attack' && enemy.attackBox && !enemy.hitPlayer
       && overlaps(enemy.attackBox, bodyBox(sim.player))) {
-      if (sim.player.invulnerable > 0) continue
+      const move = ENEMY_MOVES[enemy.attackId]
+      const dodging = sim.player.state === 'dodge' && inWindow(sim.player.stateTick,
+        [MOTION.dodgeFirstProtectedTick, MOTION.dodgeLastProtectedTick])
+      if (dodging && !move.unblockable) {
+        enemy.hitPlayer = true
+        event(sim, 'evade', sim.player, { attackerId: enemy.id, attackId: enemy.attackId })
+        continue
+      }
+      if (sim.player.invulnerable > (dodging && move.unblockable ? 1 : 0)) continue
       enemy.hitPlayer = true
-      damagePlayer(sim, enemy, ENEMY_MOVES[enemy.attackId])
+      damagePlayer(sim, enemy, move)
     }
   }
 }

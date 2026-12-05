@@ -1,0 +1,100 @@
+{
+  "caveirinha": {
+    "pivot": [
+      0.5,
+      0.8125
+    ],
+    "scale": 1,
+    "clips": {
+      "dodge": {
+        "frames": [
+          "cav-roll-00",
+          "cav-roll-01",
+          "cav-roll-02",
+          "cav-roll-03",
+          "cav-roll-04",
+          "cav-roll-05"
+        ],
+        "ticks": [
+          3,
+          3,
+          3,
+          3,
+          3,
+          4
+        ]
+      },
+      "jump": {
+        "frames": [
+          "cav-jump-00",
+          "cav-jump-01"
+        ],
+        "ticks": [
+          3,
+          16
+        ]
+      },
+      "fall": {
+        "frames": [
+          "cav-fall-00"
+        ],
+        "ticks": [
+          16
+        ]
+      },
+      "land": {
+        "frames": [
+          "cav-land-00"
+        ],
+        "ticks": [
+          4
+        ]
+      },
+      "d-03": {
+        "frames": [
+          "cav-dagger-air-00",
+          "cav-dagger-air-01",
+          "cav-dagger-air-02",
+          "cav-dagger-air-03"
+        ],
+        "ticks": [
+          5,
+          3,
+          4,
+          4
+        ],
+        "includesSwing": true
+      },
+      "f-05": {
+        "frames": [
+          "cav-scythe-air-00",
+          "cav-scythe-air-01",
+          "cav-scythe-air-02",
+          "cav-scythe-air-03"
+        ],
+        "ticks": [
+          7,
+          4,
+          5,
+          7
+        ],
+        "includesSwing": true
+      },
+      "d-02": {
+        "frames": [
+          "cav-dagger-return-00",
+          "cav-dagger-return-01",
+          "cav-dagger-return-02",
+          "cav-dagger-return-03"
+        ],
+        "ticks": [
+          5,
+          3,
+          4,
+          6
+        ],
+        "includesSwing": true
+      }
+    }
+  }
+}

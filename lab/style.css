@@ -246,7 +246,7 @@ canvas { display: block; }
 .direction [data-action="right"] { grid-area: 2 / 3; }
 .actions [data-action="swap"] { grid-area: 1 / 2; }
 .actions [data-action="guard"] { grid-area: 1 / 3; }
-.actions [data-action="dodge"] { grid-area: 2 / 1; }
+.actions [data-action="dodge"] { grid-area: 2 / 1; border-color: #a496c7; }
 .actions [data-action="jump"] { grid-area: 2 / 2; }
 .actions [data-action="attack"] { grid-area: 2 / 3; border-color: #c99d69; }
 

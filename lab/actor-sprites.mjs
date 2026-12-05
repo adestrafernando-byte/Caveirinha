@@ -1,11 +1,15 @@
-const originalAssets = import.meta.glob('./assets/originals/{actors.webp,actors.json,clips.json}', {
+import { DODGE_TICKS } from './simulation.mjs';
+
+const originalAssets = import.meta.glob('./assets/originals/{actors.webp,actors.json,clips.json,motion.webp,motion.json,motion-clips.json}', {
   eager: true,
   query: '?url',
   import: 'default',
 });
 
-const texture = 'original-actor-atlas';
-const metadata = 'original-actor-clips';
+const atlases = [
+  { image: 'motion.webp', atlas: 'motion.json', clips: 'motion-clips.json', key: 'original-motion' },
+  { image: 'actors.webp', atlas: 'actors.json', clips: 'clips.json', key: 'original-actor' },
+];
 const FALLBACK_FRAMES = {
   jump: ['run', 3],
   fall: ['run', 3],
@@ -18,12 +22,14 @@ const FALLBACK_FRAMES = {
 };
 
 export function preloadActorSprites(scene) {
-  const image = originalAssets['./assets/originals/actors.webp'];
-  const atlas = originalAssets['./assets/originals/actors.json'];
-  const clips = originalAssets['./assets/originals/clips.json'];
-  if (image && atlas && clips) {
-    scene.load.atlas(texture, image, atlas);
-    scene.load.json(metadata, clips);
+  for (const { image, atlas, clips, key } of atlases) {
+    const imageUrl = originalAssets[`./assets/originals/${image}`];
+    const atlasUrl = originalAssets[`./assets/originals/${atlas}`];
+    const clipsUrl = originalAssets[`./assets/originals/${clips}`];
+    if (imageUrl && atlasUrl && clipsUrl) {
+      scene.load.atlas(`${key}-atlas`, imageUrl, atlasUrl);
+      scene.load.json(`${key}-clips`, clipsUrl);
+    }
   }
 }
 
@@ -54,55 +60,83 @@ function rotationFor(actor, reused) {
   if (!reused) return 0;
   const elapsed = actor.stateTick ?? 0;
   if (actor.state === 'dead') return -(Math.PI * 0.5) * actor.facing;
-  if (actor.state === 'dodge') return Math.sin(Math.min(1, elapsed / 22) * Math.PI) * 0.45 * actor.facing;
   if (actor.state === 'guard') return -0.08 * actor.facing;
   if (actor.state === 'hurt') return -Math.max(0, 1 - elapsed / 18) * 0.18 * actor.facing;
   return 0;
 }
 
-export function createActorSprites(scene) {
-  const families = scene.cache.json.get(metadata);
-  const available = scene.textures.exists(texture) ? scene.textures.get(texture) : null;
-  const sprites = new Map();
-  const getFamily = (actor) => families?.[actor.kind ?? 'caveirinha'];
+function rollPose(actor) {
+  const elapsed = actor.stateTick ?? 0;
+  const reach = Math.min(1, Math.max(0, (elapsed - 1) / (DODGE_TICKS - 6)));
+  const tuck = Math.min(1, (elapsed + 1) / 4, (DODGE_TICKS - elapsed) / 5);
+  return {
+    tuck: Math.max(0, tuck),
+    angle: reach * Math.PI * 2 * actor.facing,
+  };
+}
 
-  function directClip(actor) {
-    const clips = getFamily(actor)?.clips;
-    return clips?.[actor.attackId] ?? clips?.[actor.state];
+export function createActorSprites(scene) {
+  const sources = atlases.map(({ key }) => ({
+    texture: scene.textures.exists(`${key}-atlas`) ? scene.textures.get(`${key}-atlas`) : null,
+    families: scene.cache.json.get(`${key}-clips`),
+  }));
+  const base = sources.at(-1);
+  const sprites = new Map();
+
+  function selectionFor(actor, tick) {
+    const name = actor.kind ?? 'caveirinha';
+    const elapsed = Math.max(0, actor.stateTick ?? tick);
+    for (const { families, texture } of sources) {
+      const family = families?.[name];
+      const clip = family?.clips?.[actor.attackId] ?? family?.clips?.[actor.state];
+      const frame = frameAt(clip, elapsed);
+      if (frame && texture?.has(frame)) return { texture, family, clip, frame };
+    }
+    const family = base.families?.[name];
+    const frame = family && substitute(family, actor);
+    return frame && base.texture?.has(frame) ? { texture: base.texture, family, frame } : null;
   }
 
   return {
     hasFamily(name) {
-      return Boolean(available && families?.[name]);
+      return sources.some(({ texture, families }) => texture && families?.[name]);
     },
 
     hasEmbeddedSwing(actor) {
-      const clip = directClip(actor);
-      const frame = frameAt(clip, Math.max(0, actor.stateTick ?? 0));
-      return Boolean(clip?.includesSwing && frame && available?.has(frame));
+      return Boolean(selectionFor(actor, 0)?.clip?.includesSwing);
     },
 
-    render(actor, tick) {
+    render(actor, tick, { landing = 0, landingAge = Infinity } = {}) {
       const id = actor.id ?? 'player';
-      const family = getFamily(actor);
-      const clip = directClip(actor);
-      const elapsed = Math.max(0, actor.stateTick ?? tick);
-      const selected = frameAt(clip, elapsed);
-      const direct = selected && available?.has(selected);
-      const frame = direct ? selected : family && substitute(family, actor);
+      const landingFrame = landingAge >= 0 && landingAge < 4 && landing > 0
+        ? selectionFor({ ...actor, state: 'land', stateTick: landingAge }, tick)
+        : null;
+      const selection = landingFrame?.clip ? landingFrame : selectionFor(actor, tick);
+      const squash = landingFrame?.clip ? 0 : landing;
       let sprite = sprites.get(id);
-      if (!frame || !available?.has(frame) || (actor.id && actor.state === 'dead')) {
+      if (!selection || (actor.id && actor.state === 'dead')) {
         sprite?.setVisible(false);
         return false;
       }
+      const { texture, family, clip, frame } = selection;
       if (!sprite) {
-        sprite = scene.add.sprite(actor.x, actor.y, texture, frame).setDepth(3).setName(`actor:${id}`);
+        sprite = scene.add.sprite(actor.x, actor.y, texture.key, frame).setDepth(3).setName(`actor:${id}`);
         sprites.set(id, sprite);
       }
-      sprite.setFrame(frame).setVisible(true).setPosition(Math.round(actor.x), Math.round(actor.y));
-      sprite.setOrigin(family.pivot?.[0] ?? 0.5, family.pivot?.[1] ?? 0.833333);
-      sprite.setScale(family.scale ?? 1).setFlipX(actor.facing < 0);
-      sprite.setRotation(rotationFor(actor, !direct));
+      if (sprite.texture !== texture) sprite.setTexture(texture.key, frame);
+      else sprite.setFrame(frame);
+
+      const [originX, originY] = clip?.pivot ?? family.pivot ?? [0.5, 0.833333];
+      const scale = clip?.scale ?? family.scale ?? 1;
+      const rolling = !clip && actor.state === 'dodge';
+      const roll = rolling ? rollPose(actor) : null;
+      const midY = originY - 0.27;
+      const y = roll ? actor.y - sprite.frame.realHeight * scale * (originY - midY) + 8 * roll.tuck : actor.y;
+      sprite.setVisible(true).setPosition(Math.round(actor.x), Math.round(y));
+      sprite.setOrigin(originX, rolling ? midY : originY).setFlipX(actor.facing < 0);
+      sprite.setScale(scale * (1 + squash * 0.32 - (roll?.tuck ?? 0) * 0.24),
+        scale * (1 - squash - (roll?.tuck ?? 0) * 0.5));
+      sprite.setRotation(roll?.angle ?? rotationFor(actor, !clip));
       if (actor.state === 'hurt') sprite.setTint(0xffc1b1);
       else sprite.clearTint();
       return true;

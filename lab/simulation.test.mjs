@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ARENA, ATTACKS, createSimulation, step } from './simulation.mjs';
+import { ARENA, ATTACKS, DODGE_TICKS, createSimulation, step } from './simulation.mjs';
 
 function advance(sim, frames, input = {}) {
   for (let frame = 0; frame < frames; frame += 1) step(sim, input);
@@ -22,6 +22,35 @@ test('direction changes facing and sustained movement respects the walls', () =>
   advance(sim, 180, { left: true });
   assert.equal(player.facing, -1);
   assert.equal(player.x, ARENA.left + player.w / 2);
+});
+
+test('running reaches full pace promptly, reverses, and brakes without drift', () => {
+  const sim = createSimulation();
+  setDistantEnemies(sim);
+  advance(sim, 4, { right: true });
+  assert.ok(sim.player.vx >= 4.8);
+  advance(sim, 3, { left: true });
+  assert.ok(sim.player.vx < 0);
+  advance(sim, 5);
+  assert.equal(sim.player.vx, 0);
+  const stopped = sim.player.x;
+  advance(sim, 5);
+  assert.equal(sim.player.x, stopped);
+});
+
+test('the grounded jump clears the first platform height and a tap is shorter', () => {
+  function apex(hold) {
+    const sim = createSimulation();
+    setDistantEnemies(sim);
+    let top = sim.player.y;
+    for (let tick = 0; tick < 30; tick++) {
+      step(sim, { jump: tick < hold });
+      top = Math.min(top, sim.player.y);
+    }
+    return top;
+  }
+  assert.ok(apex(30) < ARENA.platforms[0].y);
+  assert.ok(apex(1) - apex(30) >= 30);
 });
 
 test('a second jump needs a new press and the next press gets no third jump', () => {
@@ -84,6 +113,53 @@ test('buffered foice presses select the three authored links in order', () => {
     step(sim, { attack: true });
     assert.equal(sim.player.attackId, move.next);
   }
+});
+
+test('an early combo tap survives until the first valid link without repeating itself', () => {
+  const sim = createSimulation();
+  setDistantEnemies(sim);
+  step(sim, { attack: true });
+  step(sim);
+  step(sim, { attack: true });
+  const first = ATTACKS['f-01'];
+  advance(sim, first.startup + first.active + first.cancel[0] - 3);
+  assert.equal(sim.player.attackId, 'f-02');
+  advance(sim, 30);
+  assert.equal(sim.player.attackId, null);
+});
+
+test('a short dive lands and hits once without waiting for the full startup', () => {
+  const sim = createSimulation();
+  const { player, enemies: [enemy] } = sim;
+  Object.assign(player, { y: ARENA.floor - 3, vy: 2, grounded: false, state: 'fall' });
+  enemy.x = player.x + 37;
+  enemy.cooldown = 60;
+  const events = [];
+  for (let tick = 0; tick < 27; tick++) {
+    step(sim, tick === 0 ? { attack: true, down: true } : {});
+    events.push(...sim.events);
+  }
+  assert.equal(events.filter(event => event.type === 'swing' && event.attackId === 'f-06').length, 1);
+  assert.equal(events.filter(event => event.type === 'hit' && event.attackId === 'f-06').length, 1);
+  assert.ok(events.some(event => event.type === 'land' && event.attackId === 'f-06' && event.speed > 0));
+  assert.ok(player.grounded);
+});
+
+test('a roll evades one overlapping eligible swing and can exit early to a buffered jump', () => {
+  const sim = createSimulation();
+  const { player, enemies: [enemy] } = sim;
+  Object.assign(enemy, {
+    x: player.x + 59, attackId: 'q-lunge', state: 'telegraph', stateTick: 23, facing: -1,
+  });
+  step(sim, { dodge: true });
+  assert.equal(player.state, 'dodge');
+  step(sim);
+  step(sim);
+  assert.ok(sim.events.some(event => event.type === 'evade'));
+  advance(sim, DODGE_TICKS - 7);
+  step(sim, { jump: true });
+  assert.equal(player.state, 'jump');
+  assert.equal(player.hp, player.maxHp);
 });
 
 test('launch starts the airborne reaction on Quiumba but not the Guardian', () => {

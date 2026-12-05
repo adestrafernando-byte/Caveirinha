@@ -33,6 +33,7 @@ const EVENT_LABELS = {
   parry: 'Defesa perfeita',
   guard: 'Golpe aparado',
   hurt: 'Você foi atingido',
+  evade: 'Ataque esquivado',
   victory: 'Treino concluído',
   defeat: 'Alvo derrubado',
   swap: 'Arma trocada',
@@ -357,7 +358,7 @@ function guardSignal(paint, player) {
   ], parryWindow ? 0.82 : 0.56);
 }
 
-function impact(paint, effect) {
+function impact(paint, effect, reduced) {
   const { type, x, y, age, duration, facing, weapon, attackId, id } = effect;
   const fade = 1 - age / duration;
   if (type === 'range') {
@@ -389,8 +390,8 @@ function impact(paint, effect) {
     return;
   }
   if (['jump', 'land', 'dodge'].includes(type)) {
-    const spread = type === 'land' ? 1.6 : 1;
-    for (let index = 0; index < 5; index++) {
+    const spread = type === 'land' ? 1.1 + (effect.force ?? 0) : 1;
+    for (let index = 0; index < (reduced ? 2 : 5); index++) {
       const direction = index % 2 ? -1 : 1;
       const sx = x + direction * (4 + age * spread + index * 3);
       rect(paint, PALETTE.violet, sx, y - 1 - age * (0.25 + index * 0.14), 3 + index % 2, 1.6,
@@ -399,11 +400,14 @@ function impact(paint, effect) {
     if (effect.count === 2) {
       arc(paint, PALETTE.violet, 1.5, x, y - 6, 8 + age, 0.23, 2.9, fade * 0.69);
     }
+    if (type === 'land' && effect.force > 0.6) {
+      line(paint, PALETTE.bone, 1.7, [x - age * spread, y + 1, x + age * spread, y + 1], fade * 0.6);
+    }
     return;
   }
   const color = type === 'hurt' || type === 'phase' ? PALETTE.vermilion
     : type === 'parry' || type === 'guard' ? PALETTE.gold : PALETTE.mint;
-  const count = { parry: 8, hit: 7, defeat: 9, phase: 10 }[type] ?? 4;
+  const count = reduced ? 3 : ({ parry: 8, hit: 7, defeat: 9, phase: 10 }[type] ?? 4);
   for (let index = 0; index < count; index++) {
     const angle = index / count * Math.PI * 2 + 0.17;
     const distance = age * (0.9 + index % 3 * 0.48);
@@ -436,6 +440,9 @@ export class Arena extends Phaser.Scene {
     this.effects = [];
     this.trace = [];
     this.visualTick = 0;
+    this.cameraImpulse = 0;
+    this.landing = null;
+    this.motionPreference = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
     this.statusText = '';
     this.statusUntil = 0;
     this.hudSignature = '';
@@ -477,6 +484,7 @@ export class Arena extends Phaser.Scene {
       step(model, this.inputAdapter?.sample() ?? {});
       this.remainder -= STEP_MS;
       this.visualTick += 1;
+      this.cameraImpulse *= 0.76;
       for (const event of model.events) this.present(event);
       for (const effect of this.effects) effect.age++;
       this.effects = this.effects.filter((effect) => effect.age < effect.duration);
@@ -492,7 +500,7 @@ export class Arena extends Phaser.Scene {
     this.catVisual = this.actorSprites.hasFamily('gato') ? {
       id: 'cat', kind: 'gato', x: player.x - 45, y: player.y, facing: player.facing,
       vx: 0, vy: 0, w: 15, h: 15, state: 'idle', stateTick: 0,
-      grounded: true, playerGround: player.y,
+      grounded: true, playerGround: player.y, gait: 0,
     } : null;
   }
 
@@ -500,30 +508,36 @@ export class Arena extends Phaser.Scene {
     const cat = this.catVisual;
     if (!cat) return;
     const { player } = this.simulation;
-    const target = Phaser.Math.Clamp(player.x - player.facing * 43, ARENA.left + cat.w, ARENA.right - cat.w);
+    const target = Phaser.Math.Clamp(player.x - player.facing * 44, ARENA.left + cat.w, ARENA.right - cat.w);
     const separation = target - cat.x;
-    cat.vx = Math.abs(separation) < 2 ? 0 : Phaser.Math.Clamp(separation * 0.14, -4.5, 4.5);
+    const desired = Math.abs(separation) < 8 ? 0 : Phaser.Math.Clamp(separation * 0.17, -5.8, 5.8);
+    cat.vx = Phaser.Math.Linear(cat.vx, desired, cat.grounded ? 0.25 : 0.15);
+    const wasGrounded = cat.grounded;
     cat.x += cat.vx;
     if (Math.abs(cat.vx) > 0.25) cat.facing = Math.sign(cat.vx);
     if (player.grounded) cat.playerGround = player.y;
-    const sharedPlatform = ARENA.platforms.find(({ x, y, width }) =>
-      y === cat.playerGround && cat.x >= x && cat.x <= x + width);
-    const support = sharedPlatform?.y ?? ARENA.floor;
-    const wasGrounded = cat.grounded;
     const previousY = cat.y;
-    if (cat.y > support && cat.grounded) cat.vy = -13;
+    const destination = ARENA.platforms.find(({ x, y, width }) =>
+      y === cat.playerGround && player.x >= x && player.x <= x + width);
+    if (destination && cat.y > destination.y + 4 && wasGrounded
+      && cat.x >= destination.x - 29 && cat.x <= destination.x + destination.width + 29) {
+      cat.vy = -13;
+    }
     cat.grounded = false;
     cat.vy = Math.min(9.5, cat.vy + 0.58);
     cat.y += cat.vy;
-    const landsOnPlatform = previousY <= support && cat.y >= support && cat.vy >= 0;
-    if (landsOnPlatform || cat.y >= ARENA.floor) {
-      cat.y = landsOnPlatform ? support : ARENA.floor;
+    const support = cat.vy >= 0 && ARENA.platforms.find(({ x, y, width }) =>
+      previousY <= y && y <= cat.y && cat.x >= x && cat.x <= x + width);
+    if (support || cat.y >= ARENA.floor) {
+      cat.y = support?.y ?? ARENA.floor;
       cat.vy = 0;
       cat.grounded = true;
     }
-    const next = Math.abs(cat.vx) > 0.25 || !cat.grounded ? 'run' : 'idle';
-    cat.stateTick = wasGrounded === cat.grounded && cat.state === next ? cat.stateTick + 1 : 0;
+    const next = !cat.grounded ? (cat.vy < 0 ? 'jump' : 'fall') : Math.abs(cat.vx) > 0.3 ? 'run' : 'idle';
+    if (next === 'run') cat.gait += 0.45 + Math.abs(cat.vx) * 0.19;
+    else if (next === 'idle') cat.gait = 0;
     cat.state = next;
+    cat.stateTick = cat.gait;
   }
 
   recordTrace() {
@@ -542,6 +556,8 @@ export class Arena extends Phaser.Scene {
       this.statusUntil = 0;
       this.effects = [];
       this.trace = [];
+      this.cameraImpulse = 0;
+      this.landing = null;
       this.resetCat();
       return;
     }
@@ -549,7 +565,16 @@ export class Arena extends Phaser.Scene {
       this.statusText = EVENT_LABELS[event.type];
       this.statusUntil = tick + 72;
     }
-    if (['swing', 'parry', 'guard', 'hurt', 'defeat', 'hit', 'jump', 'land', 'dodge', 'phase'].includes(event.type)) {
+    const force = event.type === 'land' ? clamp01((event.speed ?? 8) / 13) : 0;
+    if (event.type === 'land' && event.id === 'player') {
+      this.landing = { born: this.visualTick, force };
+    }
+    if (['hit', 'parry', 'hurt'].includes(event.type) || (force > 0.8 && event.attackId)) {
+      const amplitude = event.type === 'parry' ? 0.008
+        : event.type === 'hurt' ? 0.010 : 0.003 + (event.damage ?? 8) * 0.00025;
+      this.cameraImpulse = Math.max(this.cameraImpulse, amplitude);
+    }
+    if (['swing', 'parry', 'guard', 'evade', 'hurt', 'defeat', 'hit', 'jump', 'land', 'dodge', 'phase'].includes(event.type)) {
       const actor = event.id === 'player' ? player : enemies.find(({ id }) => id === event.id);
       const floorCue = ['jump', 'land', 'dodge'].includes(event.type);
       if (this.effects.length >= 22) this.effects.shift();
@@ -563,6 +588,7 @@ export class Arena extends Phaser.Scene {
         x: reach ? reach.x + (facing > 0 ? reach.width : 0) : event.x + offset,
         y: reach ? reach.y + reach.height * 0.5 : event.y - (floorCue ? 1 : (actor?.h ?? player.h) * 0.49),
         facing,
+        force,
         weapon: event.id === 'player' ? player.weapon : undefined,
         age: 0,
         duration: reach ? 5 : event.type === 'parry' ? 17 : event.type === 'swing' ? 8 : 12,
@@ -571,7 +597,7 @@ export class Arena extends Phaser.Scene {
     this.playCue(event);
   }
 
-  playCue({ type, id, attackId }) {
+  playCue({ type, id, attackId, speed }) {
     const context = this.sound.context;
     if (!context || context.state !== 'running' || this.sound.mute || this.registry.get('muted')) return;
     const tones = {
@@ -580,6 +606,8 @@ export class Arena extends Phaser.Scene {
       hit: [114, 58, 0.095, 'triangle', 0.05],
       guard: [270, 140, 0.10, 'triangle', 0.04],
       parry: [720, 1150, 0.15, 'sine', 0.05],
+      evade: [320, 510, 0.065, 'triangle', 0.022],
+      land: [125, 53, 0.07, 'triangle', 0.008 + clamp01((speed ?? 8) / 13) * 0.023],
       hurt: [105, 62, 0.17, 'sawtooth', 0.027],
       phase: [103, 143, 0.25, 'triangle', 0.034],
       victory: [332, 497, 0.28, 'sine', 0.042],
@@ -603,7 +631,10 @@ export class Arena extends Phaser.Scene {
 
   renderArena() {
     const { player, enemies, tick, outcome } = this.simulation;
-    this.scenery.update(this.visualTick, player.x);
+    const reduced = this.registry.get('reducedMotion') ?? this.motionPreference?.matches;
+    const impulse = reduced || this.cameraImpulse < 0.0005 ? 0 : this.cameraImpulse;
+    if (this.cameras.main.zoom !== 1 + impulse) this.cameras.main.setZoom(1 + impulse);
+    this.scenery.update(reduced ? 0 : this.visualTick, reduced ? ARENA.width / 2 : player.x);
 
     this.shadows.clear();
     const actors = this.catVisual ? [player, ...enemies, this.catVisual] : [player, ...enemies];
@@ -619,9 +650,13 @@ export class Arena extends Phaser.Scene {
     for (const enemy of enemies) floorSignals(this.shadows, enemy, tick);
 
     if (this.catVisual) this.actorSprites.render(this.catVisual, tick);
-    const playerInAtlas = this.actorSprites.render(player, tick);
+    const landingAge = this.visualTick - (this.landing?.born ?? -10);
+    const landingPose = player.grounded && ['run', 'idle'].includes(player.state)
+      ? clamp01(1 - landingAge / 6) * (this.landing?.force ?? 0) * (reduced ? 0.07 : 0.15) : 0;
+    const playerInAtlas = this.actorSprites.render(player, tick, { landing: landingPose, landingAge });
     this.playerPaint.clear().setVisible(!playerInAtlas)
-      .setPosition(Math.round(player.x), Math.round(player.y)).setScale(player.facing, 0.72);
+      .setPosition(Math.round(player.x), Math.round(player.y))
+      .setScale(player.facing * (1 + landingPose * 0.32), 0.72 * (1 - landingPose));
     this.playerPaint.setAngle(player.state === 'dead' ? -70 * player.facing : 0);
     this.playerPaint.setAlpha(player.invulnerable && player.state === 'hurt' ? 0.78 : 1);
     if (!playerInAtlas) playerPose(this.playerPaint, player, tick);
@@ -638,10 +673,10 @@ export class Arena extends Phaser.Scene {
       if (!enemies.some((enemy) => enemy.id === id)) paint.setVisible(false);
     }
     this.tracePaint.clear();
-    if (!playerInAtlas) drawTrace(this.tracePaint, this.trace, this.visualTick);
+    if (!playerInAtlas && !reduced) drawTrace(this.tracePaint, this.trace, this.visualTick);
     this.effectPaint.clear();
     if (playerInAtlas) guardSignal(this.effectPaint, player);
-    for (const effect of this.effects) impact(this.effectPaint, effect);
+    for (const effect of this.effects) impact(this.effectPaint, effect, reduced);
     this.renderDebug();
 
     const message = outcome === 'won' ? 'Treino concluído · use Reiniciar para repetir'

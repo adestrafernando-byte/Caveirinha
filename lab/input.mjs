@@ -4,8 +4,11 @@ const bindings = {
   ArrowUp: 'up', KeyW: 'up',
   ArrowDown: 'down', KeyS: 'down',
   Space: 'jump', KeyJ: 'attack', KeyK: 'guard',
-  KeyL: 'dodge', KeyQ: 'swap', KeyR: 'reset',
+  KeyL: 'dodge', ShiftLeft: 'dodge', ShiftRight: 'dodge',
+  KeyQ: 'swap', KeyR: 'reset',
 };
+
+const horizontal = new Set(['left', 'right']);
 
 export function createInput(root) {
   const keys = new Set();
@@ -13,10 +16,11 @@ export function createInput(root) {
   const taps = new Set();
   const actions = [...new Set(Object.values(bindings))];
   const buttons = [...root.querySelectorAll('[data-action]')];
+  const direction = root.querySelector('.direction');
 
   function held(action) {
     return [...keys].some(code => bindings[code] === action)
-      || [...pointers.values()].includes(action);
+      || [...pointers.values()].some(pointer => pointer.action === action);
   }
 
   function updateButtons() {
@@ -26,9 +30,34 @@ export function createInput(root) {
   }
 
   function reset() {
+    const captured = [...pointers.entries()];
     keys.clear();
     pointers.clear();
     taps.clear();
+    updateButtons();
+    for (const [id, { owner }] of captured) {
+      if (owner.hasPointerCapture(id)) owner.releasePointerCapture(id);
+    }
+  }
+
+  function releasePointer(event) {
+    const pointer = pointers.get(event.pointerId);
+    if (!pointer) return;
+    pointers.delete(event.pointerId);
+    if (event.type !== 'pointerup' && !held(pointer.action)) taps.delete(pointer.action);
+    updateButtons();
+  }
+
+  function movePointer(event) {
+    const pointer = pointers.get(event.pointerId);
+    if (!pointer?.slides) return;
+    const target = document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-action]');
+    const overDirection = target?.parentElement === direction && horizontal.has(target.dataset.action);
+    const next = overDirection ? target.dataset.action : null;
+    if (pointer.action === next) return;
+    const previous = pointer.action;
+    pointer.action = next;
+    if (!held(previous)) taps.delete(previous);
     updateButtons();
   }
 
@@ -48,7 +77,12 @@ export function createInput(root) {
     updateButtons();
   });
   window.addEventListener('blur', reset);
+  window.addEventListener('pagehide', reset);
   window.addEventListener('orientationchange', reset);
+  window.addEventListener('pointermove', movePointer);
+  window.addEventListener('pointerup', releasePointer);
+  window.addEventListener('pointercancel', releasePointer);
+  root.addEventListener('lostpointercapture', releasePointer);
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) reset();
   });
@@ -59,18 +93,10 @@ export function createInput(root) {
       if (event.button !== 0 && event.pointerType === 'mouse') return;
       event.preventDefault();
       if (!held(action)) taps.add(action);
-      pointers.set(event.pointerId, action);
+      pointers.set(event.pointerId, { owner: button, action, slides: button.parentElement === direction && horizontal.has(action) });
       button.setPointerCapture(event.pointerId);
       updateButtons();
     });
-    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
-      button.addEventListener(type, event => {
-        const canceled = type !== 'pointerup' && pointers.has(event.pointerId);
-        pointers.delete(event.pointerId);
-        if (canceled && !held(action)) taps.delete(action);
-        updateButtons();
-      });
-    }
     button.addEventListener('contextmenu', event => event.preventDefault());
     button.addEventListener('click', event => {
       if (event.detail === 0) taps.add(action);
