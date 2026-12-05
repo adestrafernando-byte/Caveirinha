@@ -1,0 +1,156 @@
+{
+  "garota": {
+    "pivot": [
+      0.5,
+      0.8333333333333334
+    ],
+    "scale": 1,
+    "clips": {
+      "idle": {
+        "frames": [
+          "garota-andar-03"
+        ]
+      },
+      "run": {
+        "frames": [
+          "garota-andar-00",
+          "garota-andar-01",
+          "garota-andar-02",
+          "garota-andar-03"
+        ],
+        "ticksPerFrame": 7,
+        "loop": true
+      },
+      "walk": {
+        "frames": [
+          "garota-andar-00",
+          "garota-andar-01",
+          "garota-andar-02",
+          "garota-andar-03"
+        ],
+        "ticksPerFrame": 7,
+        "loop": true
+      }
+    }
+  },
+  "sombra": {
+    "pivot": [
+      0.5,
+      0.8333333333333334
+    ],
+    "scale": 1,
+    "clips": {
+      "idle": {
+        "frames": [
+          "sombra-idle"
+        ]
+      },
+      "walk": {
+        "frames": [
+          "sombra-idle",
+          "sombra-walk"
+        ],
+        "ticks": [
+          7,
+          7
+        ],
+        "loop": true
+      },
+      "telegraph": {
+        "frames": [
+          "sombra-prepare"
+        ]
+      },
+      "attack": {
+        "frames": [
+          "sombra-contact"
+        ]
+      },
+      "recover": {
+        "frames": [
+          "sombra-prepare",
+          "sombra-idle"
+        ],
+        "ticks": [
+          5,
+          5
+        ]
+      },
+      "hurt": {
+        "frames": [
+          "sombra-hurt",
+          "sombra-idle"
+        ],
+        "ticks": [
+          5,
+          5
+        ]
+      },
+      "airborne": {
+        "frames": [
+          "sombra-hurt"
+        ]
+      }
+    }
+  },
+  "golem": {
+    "pivot": [
+      0.5,
+      0.8333333333333334
+    ],
+    "scale": 1,
+    "clips": {
+      "idle": {
+        "frames": [
+          "golem-idle"
+        ]
+      },
+      "walk": {
+        "frames": [
+          "golem-idle",
+          "golem-walk"
+        ],
+        "ticks": [
+          7,
+          7
+        ],
+        "loop": true
+      },
+      "telegraph": {
+        "frames": [
+          "golem-prepare"
+        ]
+      },
+      "attack": {
+        "frames": [
+          "golem-contact"
+        ]
+      },
+      "recover": {
+        "frames": [
+          "golem-prepare",
+          "golem-idle"
+        ],
+        "ticks": [
+          5,
+          5
+        ]
+      },
+      "hurt": {
+        "frames": [
+          "golem-hurt",
+          "golem-idle"
+        ],
+        "ticks": [
+          5,
+          5
+        ]
+      },
+      "airborne": {
+        "frames": [
+          "golem-hurt"
+        ]
+      }
+    }
+  }
+}

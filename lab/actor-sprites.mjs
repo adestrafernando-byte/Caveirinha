@@ -1,13 +1,16 @@
 import { DODGE_TICKS } from './simulation.mjs';
 
-const originalAssets = import.meta.glob('./assets/originals/{actors.webp,actors.json,clips.json,motion.webp,motion.json,motion-clips.json}', {
+const originalAssets = import.meta.glob('./assets/originals/{actors.webp,actors.json,clips.json,motion*,response*,scenes*,gait*}', {
   eager: true,
   query: '?url',
   import: 'default',
 });
 
 const atlases = [
+  { image: 'response.webp', atlas: 'response.json', clips: 'response-clips.json', key: 'original-response' },
   { image: 'motion.webp', atlas: 'motion.json', clips: 'motion-clips.json', key: 'original-motion' },
+  { image: 'gait.webp', atlas: 'gait.json', clips: 'gait-clips.json', key: 'original-gait' },
+  { image: 'scenes.webp', atlas: 'scenes.json', clips: 'scenes-clips.json', key: 'original-scenes' },
   { image: 'actors.webp', atlas: 'actors.json', clips: 'clips.json', key: 'original-actor' },
 ];
 const FALLBACK_FRAMES = {
@@ -26,7 +29,7 @@ export function preloadActorSprites(scene) {
     const imageUrl = originalAssets[`./assets/originals/${image}`];
     const atlasUrl = originalAssets[`./assets/originals/${atlas}`];
     const clipsUrl = originalAssets[`./assets/originals/${clips}`];
-    if (imageUrl && atlasUrl && clipsUrl) {
+    if (imageUrl && atlasUrl && clipsUrl && !scene.textures.exists(`${key}-atlas`)) {
       scene.load.atlas(`${key}-atlas`, imageUrl, atlasUrl);
       scene.load.json(`${key}-clips`, clipsUrl);
     }
@@ -86,9 +89,11 @@ export function createActorSprites(scene) {
   function selectionFor(actor, tick) {
     const name = actor.kind ?? 'caveirinha';
     const elapsed = Math.max(0, actor.stateTick ?? tick);
+    const weaponState = actor.weapon ? `${actor.state}-${actor.weapon}` : null;
     for (const { families, texture } of sources) {
       const family = families?.[name];
-      const clip = family?.clips?.[actor.attackId] ?? family?.clips?.[actor.state];
+      const clips = family?.clips;
+      const clip = clips?.[actor.attackId] ?? clips?.[weaponState] ?? clips?.[actor.state];
       const frame = frameAt(clip, elapsed);
       if (frame && texture?.has(frame)) return { texture, family, clip, frame };
     }

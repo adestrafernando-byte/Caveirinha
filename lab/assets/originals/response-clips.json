@@ -1,0 +1,147 @@
+{
+  "caveirinha": {
+    "pivot": [
+      0.5,
+      0.8125
+    ],
+    "scale": 1,
+    "clips": {
+      "guard-foice": {
+        "frames": [
+          "cav-response-brace",
+          "cav-response-guard-foice"
+        ],
+        "ticks": [
+          2,
+          8
+        ]
+      },
+      "guard-daga": {
+        "frames": [
+          "cav-response-brace",
+          "cav-response-guard-daga"
+        ],
+        "ticks": [
+          2,
+          8
+        ]
+      },
+      "parry-foice": {
+        "frames": [
+          "cav-response-parry-foice",
+          "cav-response-guard-foice",
+          "cav-response-brace"
+        ],
+        "ticks": [
+          3,
+          2,
+          3
+        ]
+      },
+      "parry-daga": {
+        "frames": [
+          "cav-response-parry-daga",
+          "cav-response-guard-daga",
+          "cav-response-brace"
+        ],
+        "ticks": [
+          3,
+          2,
+          3
+        ]
+      },
+      "hurt": {
+        "frames": [
+          "cav-response-hurt-in",
+          "cav-response-hurt-back",
+          "cav-response-hurt-out",
+          "cav-response-recovered"
+        ],
+        "ticks": [
+          3,
+          5,
+          5,
+          5
+        ]
+      },
+      "swap-foice": {
+        "frames": [
+          "cav-response-ready-daga",
+          "cav-response-swap-close",
+          "cav-response-ready-foice"
+        ],
+        "ticks": [
+          2,
+          3,
+          4
+        ]
+      },
+      "swap-daga": {
+        "frames": [
+          "cav-response-ready-foice",
+          "cav-response-swap-close",
+          "cav-response-ready-daga"
+        ],
+        "ticks": [
+          2,
+          3,
+          4
+        ]
+      },
+      "charge-foice": {
+        "frames": [
+          "cav-response-brace",
+          "cav-response-charge-foice"
+        ],
+        "ticks": [
+          2,
+          12
+        ]
+      },
+      "charge-daga": {
+        "frames": [
+          "cav-response-brace",
+          "cav-response-charge-daga"
+        ],
+        "ticks": [
+          2,
+          12
+        ]
+      },
+      "f-08": {
+        "frames": [
+          "cav-response-charge-foice",
+          "cav-response-heavy-foice-draw",
+          "cav-response-heavy-foice-cut",
+          "cav-response-heavy-foice-release",
+          "cav-response-recovered"
+        ],
+        "ticks": [
+          8,
+          5,
+          5,
+          9,
+          10
+        ],
+        "includesSwing": true
+      },
+      "d-06": {
+        "frames": [
+          "cav-response-charge-daga",
+          "cav-response-heavy-daga-draw",
+          "cav-response-heavy-daga-thrust",
+          "cav-response-heavy-daga-release",
+          "cav-response-recovered"
+        ],
+        "ticks": [
+          4,
+          3,
+          4,
+          6,
+          6
+        ],
+        "includesSwing": true
+      }
+    }
+  }
+}

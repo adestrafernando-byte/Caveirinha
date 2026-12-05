@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ARENA, ATTACKS, DODGE_TICKS, createSimulation, step } from './simulation.mjs';
+import { ARENA, ATTACKS, DODGE_TICKS, WEAPONS, createSimulation, step } from './simulation.mjs';
 
 function advance(sim, frames, input = {}) {
   for (let frame = 0; frame < frames; frame += 1) step(sim, input);
@@ -219,4 +219,143 @@ test('swap selects daga on a fresh press and reset restores initial state', () =
   assert.equal(sim.player.hp, initial.player.hp);
   assert.equal(sim.player.x, initial.player.x);
   assert.equal(sim.outcome, initial.outcome);
+});
+
+test('tap and charge release use weapon-specific heavy attacks, with one charged contact', () => {
+  for (const weapon of ['foice', 'daga']) {
+    const settings = WEAPONS[weapon];
+    for (const [hold, charged] of [[1, false], [settings.chargeMax + 1, true]]) {
+      const sim = createSimulation({ player: { weapon } });
+      const target = sim.enemies[0];
+      target.x = sim.player.x + 38;
+      target.cooldown = 150;
+      const events = [];
+      for (let tick = 0; tick < hold + 30; tick++) {
+        step(sim, { heavy: tick < hold });
+        events.push(...sim.events);
+      }
+      const contacts = events.filter(event => event.type === 'hit' && event.id === target.id);
+      assert.equal(contacts.length, 1);
+      assert.equal(contacts[0].attackId, settings.heavy);
+      assert.equal(contacts[0].charged, charged);
+      assert.equal(contacts[0].weight, settings.weight);
+      assert.equal(contacts[0].damage, Math.round(ATTACKS[settings.heavy].damage * (charged ? settings.maxPower : 1)));
+      assert.equal(events.filter(event => event.type === 'charge-ready').length, Number(charged));
+    }
+  }
+});
+
+test('roll cancels charging without spending or releasing a heavy attack', () => {
+  const sim = createSimulation();
+  setDistantEnemies(sim);
+  advance(sim, 10, { heavy: true });
+  assert.equal(sim.player.state, 'charge');
+  assert.ok(sim.player.chargeRatio > 0);
+  step(sim, { heavy: true, dodge: true });
+  assert.equal(sim.player.state, 'dodge');
+  assert.equal(sim.player.chargeRatio, 0);
+  advance(sim, DODGE_TICKS + 5);
+  assert.equal(sim.player.attackId, null);
+});
+
+test('foice branches to upward and weighted hits, and daga branches to its advancing strike', () => {
+  const branches = [
+    ['foice', 'f-01', { up: true }, 'f-04'],
+    ['foice', 'f-01', { down: true }, 'f-08'],
+    ['daga', 'd-01', { right: true }, 'd-04'],
+  ];
+  for (const [weapon, opening, direction, followup] of branches) {
+    const sim = createSimulation({ player: { weapon } });
+    setDistantEnemies(sim);
+    step(sim, { attack: true });
+    step(sim);
+    step(sim, { attack: true, ...direction });
+    const move = ATTACKS[opening];
+    advance(sim, move.startup + move.active + move.cancel[0] - 3);
+    assert.equal(sim.player.attackId, followup);
+  }
+});
+
+test('a custom campaign room retains player loadout and control after its clear', () => {
+  const sim = createSimulation({
+    arena: { floor: 380, right: 500, platforms: [] }, spawnX: 90,
+    enemies: [], player: { hp: 53, maxHp: 80, weapon: 'daga' }, campaign: true,
+  });
+  step(sim);
+  assert.ok(sim.cleared);
+  assert.equal(sim.outcome, 'playing');
+  assert.equal(sim.events.filter(({ type }) => type === 'victory').length, 1);
+  advance(sim, 100, { right: true });
+  assert.equal(sim.events.filter(({ type }) => type === 'victory').length, 0);
+  assert.equal(sim.player.x, 500 - sim.player.w / 2);
+  assert.equal(sim.player.y, 380);
+  assert.equal(sim.player.hp, 53);
+  assert.equal(sim.player.weapon, 'daga');
+});
+
+test('the campaign can unlock double jump while the simulation is live', () => {
+  const sim = createSimulation({ player: { canDoubleJump: false }, enemies: [], campaign: true });
+  advance(sim, 5, { jump: true });
+  step(sim);
+  step(sim, { jump: true });
+  assert.equal(sim.player.jumps, 1);
+  assert.ok(!sim.events.some(({ type }) => type === 'jump'));
+  step(sim);
+  sim.player.canDoubleJump = true;
+  step(sim, { jump: true });
+  assert.equal(sim.player.jumps, 2);
+});
+
+test('Sombra attacks sooner and Golem telegraphs a heavier unblockable strike', () => {
+  const enemies = ['sombra', 'golem'].map(kind => ({ id: kind, kind, x: 177, width: 36, height: 44, hp: 50 }));
+  const sim = createSimulation({ enemies });
+  step(sim);
+  const [shadow, golem] = sim.enemies;
+  assert.equal(shadow.attackId, 'shadow-rush');
+  assert.equal(golem.attackId, 'golem-slam');
+  assert.equal(golem.unblockable, true);
+  advance(sim, 17);
+  assert.equal(shadow.state, 'attack');
+  assert.equal(golem.state, 'telegraph');
+});
+
+test('a braced Golem absorbs light damage while heavy damage passes', () => {
+  const create = () => createSimulation({
+    enemies: [{ id: 'vigia', kind: 'golem', x: 163, width: 54, height: 77, hp: 100 }],
+  });
+  const light = create();
+  const contact = [];
+  step(light, { attack: true });
+  for (let tick = 0; tick < 14; tick++) {
+    step(light);
+    contact.push(...light.events.filter(event => event.type === 'hit'));
+  }
+  assert.equal(contact[0]?.absorbed, true);
+  assert.equal(contact[0].damage, Math.round(ATTACKS['f-01'].damage * 0.45));
+  const heavy = create();
+  step(heavy, { heavy: true });
+  for (let tick = 0; tick < 24; tick++) {
+    step(heavy);
+    contact.push(...heavy.events.filter(event => event.type === 'hit'));
+  }
+  assert.equal(contact[1]?.absorbed, false);
+  assert.equal(contact[1].damage, ATTACKS['f-08'].damage);
+});
+
+test('down plus heavy targets a nearby staggered minor foe for a single finisher', () => {
+  const sim = createSimulation({
+    enemies: [
+      { id: 'finishable', kind: 'sombra', x: 160, width: 35, height: 44, hp: 35 },
+      { id: 'protected', kind: 'golem', x: 165, width: 39, height: 48, hp: 44 },
+    ],
+  });
+  const [target, other] = sim.enemies;
+  Object.assign(target, { hp: 6, state: 'hurt', hurtTicks: 18 });
+  Object.assign(other, { hp: 7, state: 'hurt', hurtTicks: 18 });
+  step(sim, { heavy: true, down: true });
+  assert.equal(sim.player.attackId, WEAPONS.foice.finish);
+  advance(sim, ATTACKS[WEAPONS.foice.finish].startup);
+  assert.equal(target.hp, 0);
+  assert.equal(other.hp, 7);
+  assert.equal(sim.events.filter(event => event.type === 'hit' && event.reaction === 'finish').length, 1);
 });

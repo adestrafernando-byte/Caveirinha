@@ -241,14 +241,45 @@ canvas { display: block; }
 .direction button > span { color: #f4ddbb; font-size: 1.3rem; line-height: 1.1; }
 .direction small { color: #e3cfb6; font-size: 0.6rem; }
 .direction [data-action="up"] { grid-area: 1 / 2; }
+.direction [data-action="interact"] { grid-area: 1 / 1; border-color: #a496c7; }
 .direction [data-action="left"] { grid-area: 2 / 1; }
 .direction [data-action="down"] { grid-area: 2 / 2; }
 .direction [data-action="right"] { grid-area: 2 / 3; }
 .actions [data-action="swap"] { grid-area: 1 / 2; }
+.actions [data-action="heavy"] { grid-area: 1 / 1; border-color: #c99d69; }
 .actions [data-action="guard"] { grid-area: 1 / 3; }
 .actions [data-action="dodge"] { grid-area: 2 / 1; border-color: #a496c7; }
 .actions [data-action="jump"] { grid-area: 2 / 2; }
 .actions [data-action="attack"] { grid-area: 2 / 3; border-color: #c99d69; }
+
+.journey { text-align: center; color: #eedbb8; font-size: clamp(.65rem, 2vw, .95rem); }
+.journey small { display: block; opacity: .82; font-size: .69rem; }
+.objective {
+  position: absolute;
+  left: 5%;
+  right: 5%;
+  bottom: 2px;
+  margin: 0;
+  text-align: center;
+  color: #eedbb8;
+  font-size: clamp(.65rem, 1.85vw, .9rem);
+  text-shadow: 0 1px 2px #000, 0 0 5px #000;
+  pointer-events: none;
+}
+.dialogue {
+  position: absolute;
+  z-index: 3;
+  inset: auto 5% 10%;
+  padding: 9px 12px;
+  border: 1px solid #b49870;
+  background: #10131af2;
+  box-shadow: 0 4px 20px #000a;
+  font-size: clamp(.75rem, 2.25vw, 1rem);
+  text-align: left;
+}
+.dialogue strong { color: #e6bf80; }
+.dialogue p { margin: 4px 0; line-height: 1.35; }
+.dialogue button { margin-top: 4px; min-height: 44px; }
 
 .control-guide {
   display: flex;

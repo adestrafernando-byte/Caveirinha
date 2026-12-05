@@ -1,0 +1,29 @@
+{
+  "caveirinha": {
+    "pivot": [
+      0.5,
+      0.8125
+    ],
+    "scale": 1,
+    "clips": {
+      "run": {
+        "frames": [
+          "cav-gait-00",
+          "cav-gait-01",
+          "cav-gait-02",
+          "cav-gait-03",
+          "cav-gait-04",
+          "cav-gait-05",
+          "cav-gait-06",
+          "cav-gait-07",
+          "cav-gait-08",
+          "cav-gait-09",
+          "cav-gait-10",
+          "cav-gait-11"
+        ],
+        "ticksPerFrame": 2,
+        "loop": true
+      }
+    }
+  }
+}

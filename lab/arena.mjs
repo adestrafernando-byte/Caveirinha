@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { ARENA, ATTACKS, STEP_MS, createSimulation, step } from './simulation.mjs';
 import { createScenery, preloadPilotScenery } from './scenery.mjs';
 import { createActorSprites, preloadActorSprites } from './actor-sprites.mjs';
+import { createWorld, stepWorld, worldHud, worldMarkers, worldRoom } from './world.mjs';
 
 const PALETTE = {
   ink: 0x0c1017,
@@ -22,11 +23,13 @@ const STRIKES = {
   'f-05': [[-5, 2, -1, -12, -2.48], [6, 1, 29, -7, -0.94], [8, 5, 33, 3, 0.22]],
   'f-06': [[-3, 1, 3, -26, -2.00], [3, 3, 24, -10, -0.48], [9, 13, 20, 9, 0.59]],
   'f-07': [[-5, 4, 18, -16, -0.78], [5, 0, 34, -7, -0.55], [10, 5, 31, 3, 0.11]],
+  'f-08': [[-9, 12, -10, -8, -2.85], [11, 3, 36, -8, -1.20], [19, 15, 28, 12, 0.50]],
   'd-01': [[-3, 2, 4, -1, 0.07], [7, 1, 24, -6, -0.24], [10, 3, 27, -5, -0.12]],
   'd-02': [[0, 5, 10, 5, 0.40], [6, 2, 23, -2, 0.03], [5, 1, 22, -14, -0.43]],
   'd-03': [[-3, 1, 8, -8, -0.38], [5, 1, 24, -4, -0.08], [7, 4, 26, 0, 0.25]],
   'd-04': [[-4, 5, 2, 6, 0.30], [8, 1, 25, -3, -0.10], [12, 3, 28, -2, -0.02]],
   'd-05': [[-3, 4, 9, -7, -0.52], [6, 1, 25, -5, -0.14], [3, 3, 28, -4, -0.08]],
+  'd-06': [[-6, 5, 3, -4, -0.15], [12, 0, 34, -4, -0.10], [14, 7, 22, 4, 0.12]],
 };
 
 const EVENT_LABELS = {
@@ -34,10 +37,12 @@ const EVENT_LABELS = {
   guard: 'Golpe aparado',
   hurt: 'Você foi atingido',
   evade: 'Ataque esquivado',
-  victory: 'Treino concluído',
+  victory: 'Área segura',
   defeat: 'Alvo derrubado',
   swap: 'Arma trocada',
   phase: 'Guardião · segunda fase',
+  'charge-ready': 'Golpe carregado · solte',
+  finisher: 'Golpe de misericórdia',
 };
 
 function polygon(paint, color, vertices, alpha = 1) {
@@ -90,7 +95,8 @@ function blendPose(start, end, progress) {
 
 function strikePose(player) {
   const definition = ATTACKS[player.attackId];
-  const [ready, initial, followThrough] = STRIKES[player.attackId];
+  const [ready, initial, followThrough] = STRIKES[player.attackId]
+    ?? STRIKES[player.weapon === 'daga' ? 'd-06' : 'f-08'];
   const { startup, active, recovery } = definition;
   const at = player.stateTick;
   const baseline = player.weapon === 'daga' ? [0, 0, 10, 4, 0.23] : READY;
@@ -428,18 +434,34 @@ export class Arena extends Phaser.Scene {
     super('arena');
   }
 
+  init(data = {}) {
+    let storage;
+    try { storage = globalThis.localStorage; } catch { /* Storage can be disabled. */ }
+    this.world = data.world ?? createWorld(storage);
+    this.entry = data;
+  }
+
   preload() {
     preloadPilotScenery(this);
     preloadActorSprites(this);
+    if (!this.textures.exists('dourado')) {
+      this.load.image('dourado', new URL('./assets/pilot/gate_light.webp', import.meta.url).href);
+    }
   }
 
   create() {
-    this.simulation = createSimulation();
+    const room = worldRoom(this.world);
+    this.geometry = { ...ARENA, platforms: room.platforms };
+    this.simulation = createSimulation({
+      arena: this.geometry, enemies: room.enemies, spawnX: this.entry.spawnX ?? this.world.spawnX,
+      player: { ...this.entry.player, canDoubleJump: this.world.flame }, campaign: true,
+    });
     this.inputAdapter = this.registry.get('inputAdapter');
     this.remainder = 0;
     this.effects = [];
     this.trace = [];
     this.visualTick = 0;
+    this.gaitTick = 0;
     this.cameraImpulse = 0;
     this.landing = null;
     this.motionPreference = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
@@ -447,15 +469,24 @@ export class Arena extends Phaser.Scene {
     this.statusUntil = 0;
     this.hudSignature = '';
 
-    this.scenery = createScenery(this, ARENA);
+    this.scenery = createScenery(this, this.geometry, room.ambience);
+    this.gateArt = room.id === 'portao' && this.textures.exists('dourado')
+      ? this.add.image(736, ARENA.floor, 'dourado').setOrigin(.5, 1).setScale(.65).setDepth(-15).setVisible(false)
+      : null;
     this.actorSprites = createActorSprites(this);
     this.resetCat();
+    this.escort = {
+      id: 'escort', kind: 'garota', x: this.simulation.player.x - 71, y: ARENA.floor,
+      facing: this.simulation.player.facing, state: 'idle', stateTick: 0,
+    };
     this.shadows = this.add.graphics();
     this.actors = new Map();
     this.playerPaint = this.add.graphics().setDepth(3);
     this.tracePaint = this.add.graphics().setDepth(4);
     this.effectPaint = this.add.graphics().setDepth(5);
     this.debugPaint = this.add.graphics().setDepth(6);
+    this.markerPaint = this.add.graphics().setDepth(1);
+    this.markerSignature = '';
     this.hudPaint = this.add.graphics().setDepth(7);
     const hudStyle = { color: '#eddfc7', fontFamily: 'monospace', fontSize: '16px' };
     this.weaponLabel = this.add.text(23, 18, '', hudStyle).setDepth(8);
@@ -475,24 +506,59 @@ export class Arena extends Phaser.Scene {
 
     this.renderArena();
     this.publishHud();
+    if (this.entry.world && !this.motionPreference?.matches) this.cameras.main.fadeIn(145, 12, 15, 22);
   }
 
   update(_time, delta) {
     const model = this.simulation;
     this.remainder = Math.min(this.remainder + delta, STEP_MS * 5);
+    if (this.remainder < STEP_MS) return;
     while (this.remainder >= STEP_MS) {
-      step(model, this.inputAdapter?.sample() ?? {});
+      const input = this.inputAdapter?.sample() ?? {};
+      const stepped = !this.world.dialogue && !input.reset;
+      if (stepped) step(model, input);
       this.remainder -= STEP_MS;
+      const change = stepWorld(this.world, model, input);
+      model.player.canDoubleJump = this.world.flame;
+      if (change?.room) {
+        const { hp, maxHp, weapon } = model.player;
+        this.scene.restart({
+          world: this.world, spawnX: change.spawnX,
+          player: { hp: change.heal ? maxHp : Math.max(1, hp), maxHp, weapon },
+        });
+        return;
+      }
       this.visualTick += 1;
+      if (model.player.state === 'run') this.gaitTick += Math.abs(model.player.vx) / 5;
+      else this.gaitTick = 0;
       this.cameraImpulse *= 0.76;
-      for (const event of model.events) this.present(event);
+      if (stepped) {
+        for (const event of model.events) this.present(event);
+      }
       for (const effect of this.effects) effect.age++;
       this.effects = this.effects.filter((effect) => effect.age < effect.duration);
       this.advanceCat();
+      this.advanceEscort();
       this.recordTrace();
     }
     this.renderArena();
     this.publishHud();
+  }
+
+  advanceEscort() {
+    const { player } = this.simulation;
+    const { escort } = this;
+    const crossing = this.world.dialogue?.crossesGate;
+    const target = crossing ? 786
+      : Phaser.Math.Clamp(player.x - player.facing * 87, ARENA.left + 18, ARENA.right - 18);
+    const dx = target - escort.x;
+    if (Math.abs(dx) > 10) {
+      escort.x += Phaser.Math.Clamp(dx * 0.055, -2.7, 2.7);
+      escort.facing = Math.sign(dx);
+      escort.state = 'walk';
+    } else escort.state = 'idle';
+    escort.y += (ARENA.floor - 3 - escort.y) * 0.08;
+    escort.stateTick += 1;
   }
 
   resetCat() {
@@ -526,7 +592,7 @@ export class Arena extends Phaser.Scene {
     cat.grounded = false;
     cat.vy = Math.min(9.5, cat.vy + 0.58);
     cat.y += cat.vy;
-    const support = cat.vy >= 0 && ARENA.platforms.find(({ x, y, width }) =>
+    const support = cat.vy >= 0 && this.geometry.platforms.find(({ x, y, width }) =>
       previousY <= y && y <= cat.y && cat.x >= x && cat.x <= x + width);
     if (support || cat.y >= ARENA.floor) {
       cat.y = support?.y ?? ARENA.floor;
@@ -551,6 +617,7 @@ export class Arena extends Phaser.Scene {
 
   present(event) {
     const { tick, player, enemies } = this.simulation;
+    if (event.type === 'victory' && !enemies.length) return;
     if (event.type === 'reset') {
       this.statusText = '';
       this.statusUntil = 0;
@@ -563,6 +630,10 @@ export class Arena extends Phaser.Scene {
     }
     if (EVENT_LABELS[event.type]) {
       this.statusText = EVENT_LABELS[event.type];
+      this.statusUntil = tick + 72;
+    }
+    if (event.type === 'hit' && event.absorbed) {
+      this.statusText = 'Armadura · use um golpe forte ou espere a abertura';
       this.statusUntil = tick + 72;
     }
     const force = event.type === 'land' ? clamp01((event.speed ?? 8) / 13) : 0;
@@ -642,7 +713,7 @@ export class Arena extends Phaser.Scene {
       if (entity.state === 'dead') continue;
       const shadowWidth = entity.w * (entity.grounded ? 1.35 : 0.8);
       this.shadows.fillStyle(PALETTE.ink, entity.grounded ? 0.76 : 0.28);
-      const support = ARENA.platforms.find((surface) =>
+      const support = this.geometry.platforms.find((surface) =>
         entity.y <= surface.y && entity.x >= surface.x && entity.x <= surface.x + surface.width);
       const shadowY = entity.grounded ? entity.y - 2 : (support?.y ?? ARENA.floor) - 1;
       this.shadows.fillEllipse(entity.x, shadowY, shadowWidth, 5);
@@ -650,10 +721,14 @@ export class Arena extends Phaser.Scene {
     for (const enemy of enemies) floorSignals(this.shadows, enemy, tick);
 
     if (this.catVisual) this.actorSprites.render(this.catVisual, tick);
+    const journey = worldHud(this.world);
+    this.gateArt?.setVisible(journey.gateOpen);
+    this.actorSprites.render({ ...this.escort, state: journey.escort ? this.escort.state : 'dead' }, tick);
     const landingAge = this.visualTick - (this.landing?.born ?? -10);
     const landingPose = player.grounded && ['run', 'idle'].includes(player.state)
       ? clamp01(1 - landingAge / 6) * (this.landing?.force ?? 0) * (reduced ? 0.07 : 0.15) : 0;
-    const playerInAtlas = this.actorSprites.render(player, tick, { landing: landingPose, landingAge });
+    const pose = player.state === 'run' ? { ...player, stateTick: this.gaitTick } : player;
+    const playerInAtlas = this.actorSprites.render(pose, tick, { landing: landingPose, landingAge });
     this.playerPaint.clear().setVisible(!playerInAtlas)
       .setPosition(Math.round(player.x), Math.round(player.y))
       .setScale(player.facing * (1 + landingPose * 0.32), 0.72 * (1 - landingPose));
@@ -676,13 +751,46 @@ export class Arena extends Phaser.Scene {
     if (!playerInAtlas && !reduced) drawTrace(this.tracePaint, this.trace, this.visualTick);
     this.effectPaint.clear();
     if (playerInAtlas) guardSignal(this.effectPaint, player);
+    if (player.state === 'charge') {
+      const readiness = clamp01(player.chargeRatio ?? 0);
+      circle(this.effectPaint, PALETTE.gold, player.x + player.facing * 24, player.y - 37,
+        3 + readiness * 6, 0.55 + readiness * 0.4);
+    }
     for (const effect of this.effects) impact(this.effectPaint, effect, reduced);
+    this.renderMarkers();
     this.renderDebug();
 
     const message = outcome === 'won' ? 'Treino concluído · use Reiniciar para repetir'
       : outcome === 'lost' ? 'Treino interrompido · use Reiniciar para tentar de novo'
         : tick < this.statusUntil ? this.statusText : '';
     this.notice.setText(message).setVisible(Boolean(message && !this.registry.get('domHud')));
+  }
+
+  renderMarkers() {
+    const markers = worldMarkers(this.world).filter(({ id, state }) =>
+      state !== 'hidden' || this.world.target?.id === id);
+    const signature = JSON.stringify(markers);
+    if (signature === this.markerSignature) return;
+    this.markerSignature = signature;
+    const paint = this.markerPaint;
+    paint.clear();
+    for (const { type, x, y, state } of markers) {
+      if (state === 'collected') continue;
+      const color = ['locked', 'closed'].includes(state) ? 0x9c6c71
+        : type === 'perception' ? 0xf2c88a : PALETTE.mint;
+      if (type === 'exit' || type === 'gate') {
+        rect(paint, PALETTE.ink, x - 10, y - 78, 20, 78, 0.55);
+        rect(paint, color, x - 1, y - 72, 2, 52, 0.75);
+        rect(paint, color, x - 7, y - 72, 14, 2, 0.75);
+      } else if (type === 'checkpoint' || type === 'cruzeiro') {
+        rect(paint, color, x - 2, y - 54, 4, 47, 0.8);
+        rect(paint, color, x - 13, y - 44, 26, 4, 0.8);
+        rect(paint, PALETTE.ink, x - 13, y - 8, 26, 8, 0.8);
+      } else {
+        polygon(paint, color, [x, y - 25, x + 9, y - 14, x, y - 4, x - 9, y - 14], 0.88);
+        circle(paint, PALETTE.bone, x, y - 14, 2, 0.95);
+      }
+    }
   }
 
   renderDebug() {
@@ -714,6 +822,8 @@ export class Arena extends Phaser.Scene {
       combo: player.combo,
       message: tick < this.statusUntil ? this.statusText : '',
       outcome,
+      enemyName: enemy?.name,
+      journey: worldHud(this.world),
     };
     const signature = JSON.stringify(hud);
     if (signature === this.hudSignature) return;

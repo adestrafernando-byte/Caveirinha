@@ -14,6 +14,12 @@ const hud = {
   enemyHp: document.querySelector('#enemy-hp'),
   enemyLife: document.querySelector('#enemy-life'),
   combo: document.querySelector('#combo'),
+  room: document.querySelector('#room-name'),
+  progress: document.querySelector('#journey-progress'),
+  objective: document.querySelector('#objective'),
+  dialogue: document.querySelector('#dialogue'),
+  speaker: document.querySelector('#speaker'),
+  line: document.querySelector('#line'),
 };
 
 function showLife(text, bar, value, maximum) {
@@ -24,9 +30,9 @@ function showLife(text, bar, value, maximum) {
   bar.value = value;
 }
 
-function showHud({ weapon, hp, maxHp, enemyKind, enemyHp, enemyMaxHp, combo, message, outcome }) {
+function showHud({ weapon, hp, maxHp, enemyKind, enemyName: label, enemyHp, enemyMaxHp, combo, message, outcome, journey }) {
   const weaponName = weapon === 'daga' ? 'Daga' : 'Foice';
-  const enemyName = enemyKind === 'guardiao' ? 'Guardião' : 'Quiumba';
+  const enemyName = label || ({ guardiao: 'Guardião', quiumba: 'Quiumba', sombra: 'Sombra', golem: 'Vigia de pedra' }[enemyKind] ?? 'Sem ameaça');
   if (hud.weapon.textContent !== weaponName) hud.weapon.textContent = weaponName;
   if (hud.enemy.textContent !== enemyName) hud.enemy.textContent = enemyName;
   showLife(hud.playerHp, hud.playerLife, hp, maxHp);
@@ -38,6 +44,19 @@ function showHud({ weapon, hp, maxHp, enemyKind, enemyHp, enemyMaxHp, combo, mes
       : message;
   if (hud.notice.textContent !== notice) hud.notice.textContent = notice;
   hud.notice.dataset.outcome = outcome;
+
+  if (journey) {
+    if (hud.room.textContent !== journey.roomName) hud.room.textContent = journey.roomName;
+    const progress = `Memórias ${journey.secrets}/${journey.secretTotal}`;
+    if (hud.progress.textContent !== progress) hud.progress.textContent = progress;
+    const objective = journey.notice || (journey.prompt ? `E / Usar · ${journey.prompt}` : journey.objective);
+    if (hud.objective.textContent !== objective) hud.objective.textContent = objective;
+    hud.dialogue.hidden = !journey.dialogue;
+    if (journey.dialogue) {
+      hud.speaker.textContent = journey.dialogue.speaker;
+      hud.line.textContent = journey.dialogue.text;
+    }
+  }
 }
 
 const game = new Phaser.Game({

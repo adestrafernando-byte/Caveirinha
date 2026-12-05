@@ -37,14 +37,14 @@ THE SOFTWARE.
           <span class="seal" aria-hidden="true"></span>
           <div>
             <p class="subtitle">Exu Caveirinha e o Gato</p>
-            <h1>Laboratório de combate</h1>
+            <h1>A Travessia</h1>
           </div>
         </div>
         <button class="restart" type="button" data-action="reset">
-          <span aria-hidden="true">↻</span> Reiniciar <kbd>R</kbd>
+          <span aria-hidden="true">↻</span> Retomar <kbd>R</kbd>
         </button>
       </header>
-      <section class="playfield" aria-label="Arena de treinamento">
+      <section class="playfield" aria-label="Cemitério da Travessia">
         <div class="hud" aria-label="Estado do combate">
           <div class="status-card player-status">
             <div class="card-label">
@@ -53,7 +53,11 @@ THE SOFTWARE.
             </div>
             <progress id="player-life" aria-label="Vida de Caveirinha" max="100" value="100"></progress>
           </div>
-          <output id="combo" class="combo" aria-label="Combo atual" aria-live="off"></output>
+          <div class="journey">
+            <strong id="room-name">A Travessia</strong>
+            <small id="journey-progress"></small>
+            <output id="combo" class="combo" aria-label="Combo atual" aria-live="off"></output>
+          </div>
           <div class="status-card opponent-status">
             <div class="card-label">
               <span id="enemy-name">Quiumba</span>
@@ -66,9 +70,16 @@ THE SOFTWARE.
           <div class="arena-frame">
             <div id="game" aria-label="Cenário do laboratório"></div>
             <p id="status" class="notices" role="status">Carregando arena…</p>
+            <section id="dialogue" class="dialogue" aria-live="polite" hidden>
+              <strong id="speaker"></strong>
+              <p id="line"></p>
+              <button type="button" data-action="interact">Continuar <kbd>E</kbd></button>
+            </section>
+            <p id="objective" class="objective"></p>
           </div>
           <div class="touch" role="group" aria-label="Controles de toque">
             <div class="direction" role="group" aria-label="Direção e modificadores de ataque">
+              <button type="button" data-action="interact">Usar</button>
               <button type="button" data-action="up" aria-label="Preparar ataque ascendente">
                 <span aria-hidden="true">↑</span><small>Elevar</small>
               </button>
@@ -79,6 +90,7 @@ THE SOFTWARE.
               <button type="button" data-action="right" aria-label="Mover à direita"><span aria-hidden="true">→</span></button>
             </div>
             <div class="actions" role="group" aria-label="Ações de combate">
+              <button type="button" data-action="heavy">Forte</button>
               <button type="button" data-action="swap">Troca</button>
               <button type="button" data-action="guard">Guarda</button>
               <button type="button" data-action="dodge">Esquiva</button>
@@ -96,13 +108,14 @@ THE SOFTWARE.
           <span><kbd>K</kbd> Guarda</span>
           <span><kbd>L</kbd><kbd>Shift</kbd> Esquiva</span>
           <span><kbd>Q</kbd> Trocar</span>
+          <span><kbd>H</kbd> Forte / carregar</span>
+          <span><kbd>E</kbd> Interagir</span>
         </div>
         <details class="techniques">
           <summary>Golpes direcionais</summary>
           <p class="keys">Com a foice, use <kbd>W</kbd> + <kbd>J</kbd> no chão para lançar e <kbd>S</kbd> + <kbd>J</kbd> no ar para mergulhar.</p>
           <p class="touch-hint">Com a foice, combine Elevar e Ataque no chão ou Mergulho e Ataque no ar.</p>
         </details>
-        <small class="placeholder-note">Piloto com artes recuperadas da Alfa 0.4.</small>
       </footer>
     </main>
     <script type="module" src="./main.mjs"></script>

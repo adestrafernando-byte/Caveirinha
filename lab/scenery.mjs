@@ -296,11 +296,18 @@ function flame(context, width, height, glowOnly) {
  * The terrain always follows ARENA coordinates, even when a custom sky is loaded.
  */
 export function preloadPilotScenery(scene) {
-  scene.load.image(BACKDROP_KEY, new URL('./assets/pilot/bg_moon.webp', import.meta.url).href);
-  scene.load.image('pilot-ground', new URL('./assets/pilot/ground.webp', import.meta.url).href);
+  const media = {
+    [BACKDROP_KEY]: new URL('./assets/pilot/bg_moon.webp', import.meta.url).href,
+    'crypt-backdrop': new URL('./assets/pilot/bg_crypt.webp', import.meta.url).href,
+    'boss-backdrop': new URL('./assets/pilot/bg_boss.webp', import.meta.url).href,
+    'pilot-ground': new URL('./assets/pilot/ground.webp', import.meta.url).href,
+  };
+  for (const [key, url] of Object.entries(media)) {
+    if (!scene.textures.exists(key)) scene.load.image(key, url);
+  }
 }
 
-export function createScenery(scene, arena = ARENA) {
+export function createScenery(scene, arena = ARENA, ambience = 'celeste') {
   const { width, height, floor } = arena;
   const torchPositions = [93, Math.round(width * 0.4), Math.round(width * 0.61), width - 96];
   const lanternPositions = [[0.217, 0.779], [0.323, 0.682], [0.43, 0.845], [0.616, 0.722]];
@@ -310,15 +317,21 @@ export function createScenery(scene, arena = ARENA) {
     textures.push(texture.key);
     return texture.key;
   };
-  const hasBackdrop = scene.textures.exists(BACKDROP_KEY);
+  const profile = {
+    celeste: [BACKDROP_KEY, 0x201b2d, 0.14],
+    limbo: ['crypt-backdrop', 0x25283f, 0.22],
+    infernal: ['boss-backdrop', 0x54242b, 0.24],
+  }[ambience] ?? [BACKDROP_KEY, 0x201b2d, 0.14];
+  const [backdropKey, tint, tintAlpha] = profile;
+  const hasBackdrop = scene.textures.exists(backdropKey);
   let backdrop;
   let distant;
   if (hasBackdrop) {
-    backdrop = scene.add.image(width / 2, floor / 2, BACKDROP_KEY).setDepth(-90);
+    backdrop = scene.add.image(width / 2, floor / 2, backdropKey).setDepth(-90);
     const scale = Math.max((width + 20) / backdrop.width, floor / backdrop.height);
     backdrop.setScale(scale);
     const veil = scene.add.graphics().setDepth(-86);
-    veil.fillStyle(0x201b2d, 0.14).fillRect(0, 0, width, height);
+    veil.fillStyle(tint, tintAlpha).fillRect(0, 0, width, height);
   } else {
     const skyKey = createLayerTexture('sky', width, height, (context) => sky(context, arena));
     backdrop = scene.add.image(width / 2, height / 2, skyKey).setScale(PIXEL).setDepth(-90);

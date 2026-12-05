@@ -6,6 +6,7 @@ const bindings = {
   Space: 'jump', KeyJ: 'attack', KeyK: 'guard',
   KeyL: 'dodge', ShiftLeft: 'dodge', ShiftRight: 'dodge',
   KeyQ: 'swap', KeyR: 'reset',
+  KeyH: 'heavy', KeyE: 'interact',
 };
 
 const horizontal = new Set(['left', 'right']);
