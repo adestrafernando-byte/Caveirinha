@@ -42,3 +42,24 @@ Experimente o encadeamento de três ataques de foice no chão. Em seguida use �
 O spike usa Phaser 3.90 para renderização, escalonamento e gerenciamento de cena. A simulação em módulos JavaScript roda em passos de 60 Hz e expõe dados dos golpes por ID. Isso permite testar o núcleo em Node, variar os parâmetros das armas sem alterar o renderizador e preservar os mesmos contratos se a equipe trocar o motor. Os controles são elementos HTML e cada dedo tem um estado independente.
 
 Phaser atende a este recorte web e permite montar uma build portátil sem dependências em tempo de execução externas ao HTML. A decisão de motor da campanha permanece aberta até medir fluidez e toque em aparelhos físicos e comparar com a base recuperada. Consulte [os testes](TESTES.md) para reproduzir a validação.
+
+## Demonstração visual
+
+O fundo do cemitério foi gerado para esta demonstração e exportado em WebP de 960 × 540. Piso, plataformas, iluminação, névoa e partículas têm camadas próprias. A versão visual mantém a simulação, o mapa de colisões e os tempos de combate do laboratório. Os marcadores de Caveirinha e arma são recursos de teste enquanto as referências aprovadas estiverem ausentes. A campanha e a aparição do Gato continuam fora do recorte jogável desta arena.
+
+O [plano de recuperação visual](../design/caveirinha/RECUPERACAO-E-PRODUCAO-VISUAL.md) descreve os originais, as pranchas e os pedidos de produção. Para integrar material validado, disponibilize o atlas `lab/assets/originals/actors.webp`, o JSON de atlas do Phaser `actors.json` e o índice de clipes `clips.json` no mesmo diretório. Produza os derivados a partir de cópias, com as fontes editáveis preservadas.
+
+```json
+{
+  "caveirinha": {
+    "pivot": [0.5, 0.833333],
+    "scale": 1,
+    "clips": {
+      "run": { "frames": ["cav-run-01", "cav-run-02"], "ticksPerFrame": 4, "loop": true },
+      "f-01": { "frames": ["cav-f01-01", "cav-f01-02"], "ticksPerFrame": 4 }
+    }
+  }
+}
+```
+
+Os valores acima exemplificam o formato. Use as chaves dos estados da simulação e os IDs de golpe para mapear as pranchas aprovadas. Cada quadro acompanha o estado e o tick da simulação. O pivô de pés fixa a pose no piso e a caixa de colisão permanece responsabilidade da simulação.

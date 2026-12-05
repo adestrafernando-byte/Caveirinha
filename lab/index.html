@@ -32,34 +32,78 @@ THE SOFTWARE.
   </head>
   <body>
     <main class="lab">
-      <header>
-        <div>
-          <p class="eyebrow">Exu Caveirinha e o Gato</p>
-          <h1>Laboratório de combate</h1>
+      <header class="masthead">
+        <div class="identity">
+          <span class="seal" aria-hidden="true"></span>
+          <div>
+            <p class="subtitle">Exu Caveirinha e o Gato</p>
+            <h1>Laboratório de combate</h1>
+          </div>
         </div>
-        <button class="restart" type="button" data-action="reset">Reiniciar <kbd>R</kbd></button>
+        <button class="restart" type="button" data-action="reset">
+          <span aria-hidden="true">↻</span> Reiniciar <kbd>R</kbd>
+        </button>
       </header>
       <section class="playfield" aria-label="Arena de treinamento">
-        <div id="game" aria-label="Cenário do laboratório"></div>
-        <div class="touch" aria-label="Controles de toque">
-          <div class="direction">
-            <button type="button" data-action="up" aria-label="Preparar ataque ascendente">↑</button>
-            <button type="button" data-action="left" aria-label="Mover à esquerda">←</button>
-            <button type="button" data-action="down" aria-label="Preparar mergulho">↓</button>
-            <button type="button" data-action="right" aria-label="Mover à direita">→</button>
+        <div class="hud" aria-label="Estado do combate">
+          <div class="status-card player-status">
+            <div class="card-label">
+              <span id="weapon-name">Foice</span>
+              <span id="player-hp" class="hp-value">100/100</span>
+            </div>
+            <progress id="player-life" aria-label="Vida de Caveirinha" max="100" value="100"></progress>
           </div>
-          <div class="actions">
-            <button type="button" data-action="swap">Troca</button>
-            <button type="button" data-action="guard">Guarda</button>
-            <button type="button" data-action="dodge">Esquiva</button>
-            <button type="button" data-action="jump">Salto</button>
-            <button type="button" data-action="attack">Ataque</button>
+          <output id="combo" class="combo" aria-label="Combo atual" aria-live="off"></output>
+          <div class="status-card opponent-status">
+            <div class="card-label">
+              <span id="enemy-name">Quiumba</span>
+              <span id="enemy-hp" class="hp-value">38/38</span>
+            </div>
+            <progress id="enemy-life" aria-label="Vida do adversário" max="38" value="38"></progress>
+          </div>
+        </div>
+        <div class="fight-view">
+          <div class="arena-frame">
+            <div id="game" aria-label="Cenário do laboratório"></div>
+            <p id="status" class="notices" role="status">Carregando arena…</p>
+          </div>
+          <div class="touch" role="group" aria-label="Controles de toque">
+            <div class="direction" role="group" aria-label="Direção e modificadores de ataque">
+              <button type="button" data-action="up" aria-label="Preparar ataque ascendente">
+                <span aria-hidden="true">↑</span><small>Elevar</small>
+              </button>
+              <button type="button" data-action="left" aria-label="Mover à esquerda"><span aria-hidden="true">←</span></button>
+              <button type="button" data-action="down" aria-label="Preparar mergulho">
+                <span aria-hidden="true">↓</span><small>Mergulho</small>
+              </button>
+              <button type="button" data-action="right" aria-label="Mover à direita"><span aria-hidden="true">→</span></button>
+            </div>
+            <div class="actions" role="group" aria-label="Ações de combate">
+              <button type="button" data-action="swap">Troca</button>
+              <button type="button" data-action="guard">Guarda</button>
+              <button type="button" data-action="dodge">Esquiva</button>
+              <button type="button" data-action="jump">Salto</button>
+              <button type="button" data-action="attack">Ataque</button>
+            </div>
           </div>
         </div>
       </section>
-      <p id="status" class="status" role="status">Carregando arena…</p>
-      <p class="keys"><kbd>A</kbd> <kbd>D</kbd> mover · <kbd>W</kbd> elevar · <kbd>S</kbd> mergulhar · <kbd>Espaço</kbd> saltar · <kbd>J</kbd> ataque · <kbd>K</kbd> guarda · <kbd>L</kbd> esquiva · <kbd>Q</kbd> trocar</p>
-      <p class="touch-hint">Toque com dois polegares. Gire o aparelho para ampliar a arena.</p>
+      <footer class="control-guide" aria-label="Guia de controles">
+        <div class="keys">
+          <span><kbd>A</kbd><kbd>D</kbd> Mover</span>
+          <span><kbd>Espaço</kbd> Saltar</span>
+          <span><kbd>J</kbd> Atacar</span>
+          <span><kbd>K</kbd> Guarda</span>
+          <span><kbd>L</kbd> Esquiva</span>
+          <span><kbd>Q</kbd> Trocar</span>
+        </div>
+        <details class="techniques">
+          <summary>Golpes direcionais</summary>
+          <p class="keys">Com a foice, use <kbd>W</kbd> + <kbd>J</kbd> no chão para lançar e <kbd>S</kbd> + <kbd>J</kbd> no ar para mergulhar.</p>
+          <p class="touch-hint">Com a foice, combine Elevar e Ataque no chão ou Mergulho e Ataque no ar.</p>
+        </details>
+        <small class="placeholder-note">Personagens com marcadores provisórios de simulação.</small>
+      </footer>
     </main>
     <script type="module" src="./main.mjs"></script>
   </body>

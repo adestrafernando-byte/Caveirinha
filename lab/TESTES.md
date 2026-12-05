@@ -38,3 +38,7 @@ Execução em 04/12/2026 com os arquivos do laboratório 0.1.0 no checkout de tr
 | HTML de produção | Servido por HTTP local e aberto no Chromium. Arena, HUD e troca de arma por teclado passaram sem requisições externas nem exceções JavaScript. A política do navegador Cloud bloqueou a abertura direta via `file://`. |
 
 Ficam pendentes o roteiro em Android físico, a avaliação de sensação e legibilidade com jogadores e os casos da primeira fase que dependem de exploração, campanha ou transformação espectral.
+
+## Demonstração visual
+
+Na revisão visual, os sete casos de simulação passaram com `simulation.mjs` idêntico ao da branch anterior. No Chromium emulado, verificamos a arena inteira após redimensionar de desktop para 844 × 390 e após recarregar já em paisagem. Em retrato, verificamos 390 × 844 e 320 × 568. O teste em paisagem confirmou direção, ataque e salto simultâneos, salto iniciado e liberação dos comandos. O desempenho de longo prazo e o conforto em Android físico continuam por medir.

@@ -1,15 +1,34 @@
 import Phaser from 'phaser';
 import { ARENA, ATTACKS, STEP_MS, createSimulation, step } from './simulation.mjs';
+import { createScenery } from './scenery.mjs';
+import { createActorSprites, preloadActorSprites } from './actor-sprites.mjs';
+
+const cemeteryBackdrop = new URL('./assets/cemetery-backdrop.webp', import.meta.url).href;
 
 const PALETTE = {
   ink: 0x0c1017,
-  sky: 0x151723,
-  moon: 0xe6ddc8,
   bone: 0xeee1bf,
   gold: 0xefc17e,
   violet: 0x9d8eb6,
   mint: 0xa0dfcf,
   vermilion: 0xe06468,
+};
+
+// Pose values are body offset, crouch, wrist x, wrist y relative to torso, and tool angle.
+const READY = [0, 0, 10, 4, -1.19];
+const STRIKES = {
+  'f-01': [[-5, 3, -6, -13, -2.52], [4, 0, 30, -8, -1.14], [12, 5, 31, 4, 0.18]],
+  'f-02': [[6, 8, 22, 9, 0.43], [2, 4, 35, -1, -0.65], [-5, -1, 12, -14, -1.97]],
+  'f-03': [[-8, 7, -8, -4, -2.76], [8, 3, 35, -6, -1.03], [16, 12, 31, 8, 0.43]],
+  'f-04': [[-2, 13, 20, 19, 0.56], [6, 4, 35, -8, -0.65], [4, -4, 11, -36, -2.30]],
+  'f-05': [[-5, 2, -1, -12, -2.48], [6, 1, 29, -7, -0.94], [8, 5, 33, 3, 0.22]],
+  'f-06': [[-3, 1, 3, -26, -2.00], [3, 3, 24, -10, -0.48], [9, 13, 20, 9, 0.59]],
+  'f-07': [[-5, 4, 18, -16, -0.78], [5, 0, 34, -7, -0.55], [10, 5, 31, 3, 0.11]],
+  'd-01': [[-3, 2, 4, -1, 0.07], [7, 1, 24, -6, -0.24], [10, 3, 27, -5, -0.12]],
+  'd-02': [[0, 5, 10, 5, 0.40], [6, 2, 23, -2, 0.03], [5, 1, 22, -14, -0.43]],
+  'd-03': [[-3, 1, 8, -8, -0.38], [5, 1, 24, -4, -0.08], [7, 4, 26, 0, 0.25]],
+  'd-04': [[-4, 5, 2, 6, 0.30], [8, 1, 25, -3, -0.10], [12, 3, 28, -2, -0.02]],
+  'd-05': [[-3, 4, 9, -7, -0.52], [6, 1, 25, -5, -0.14], [3, 3, 28, -4, -0.08]],
 };
 
 const EVENT_LABELS = {
@@ -60,256 +79,200 @@ function circle(paint, color, x, y, radius, alpha = 1) {
   paint.fillCircle(x, y, radius);
 }
 
-function gate(paint, x, bottom, width, height) {
-  const left = x - width / 2;
-  const top = bottom - height;
-  const stone = 0x2a283a;
-  rect(paint, 0x131623, left, top + 65, width, height - 65);
-  arc(paint, stone, 14, x, top + 75, width / 2, Math.PI, Math.PI * 2);
-  arc(paint, 0x41354b, 2, x, top + 75, width / 2 + 4, Math.PI, Math.PI * 2);
-  for (let offset = -width / 2 + 15; offset < width / 2; offset += 19) {
-    const rise = Math.sqrt((width / 2) ** 2 - offset ** 2);
-    const barY = top + 80 - rise;
-    line(paint, 0x56435b, 2, [x + offset, barY, x + offset, bottom]);
-    polygon(paint, 0x56435b, [x + offset, barY - 8, x + offset + 4, barY, x + offset - 4, barY]);
-  }
-  rect(paint, 0x403448, left, top + 124, width, 4);
-  rect(paint, 0x332d3e, left, bottom - 43, width, 5);
-  rect(paint, stone, left - 9, top + 65, 14, height - 65);
-  rect(paint, stone, left + width - 5, top + 65, 14, height - 65);
-  polygon(paint, 0x655171, [x, top + 6, x + 7, top + 20, x, top + 28, x - 7, top + 20]);
+function clamp01(value) {
+  return Phaser.Math.Clamp(value, 0, 1);
 }
 
-function distantMarkers(paint, color, bottom, span, baseHeight) {
-  for (let index = 0; index < span; index++) {
-    const x = 9 + index * 29;
-    const height = baseHeight + (index * 13) % 41;
-    const y = bottom - height;
-    const width = 12 + index % 5 * 4;
-    const spire = index % 7 === 0;
-    polygon(paint, color, [x, bottom, x + 1, y + 9, x + width / 2, y - (spire ? 16 : 0),
-      x + width, y + 8, x + width + 3, bottom]);
-    if (spire) {
-      line(paint, color, 3, [x + width / 2, y - 14, x + width / 2, y - 35]);
-      line(paint, color, 3, [x + width / 2 - 7, y - 28, x + width / 2 + 7, y - 28]);
-    }
-  }
+function blendPose(start, end, progress) {
+  const t = clamp01(progress);
+  const eased = t * t * (3 - 2 * t);
+  return start.map((value, index) => Phaser.Math.Linear(value, end[index], eased));
 }
 
-function mausoleum(paint, x, base, width, height) {
-  const roof = base - height;
-  polygon(paint, 0x2c2636, [x - 10, roof + 22, x + width / 2, roof - 16, x + width + 10, roof + 22]);
-  line(paint, 0x453449, 2, [x - 10, roof + 22, x + width / 2, roof - 16, x + width + 10, roof + 22]);
-  rect(paint, 0x242433, x, roof + 23, width, base - roof - 23);
-  rect(paint, 0x393142, x, roof + 24, width, 7);
-  rect(paint, 0x191a24, x + 14, roof + 58, width - 28, base - roof - 58);
-  arc(paint, 0x49374c, 3, x + width / 2, roof + 58, (width - 28) / 2, Math.PI, Math.PI * 2);
-  for (const side of [x + 2, x + width - 10]) {
-    rect(paint, 0x332b3c, side, roof + 32, 8, base - roof - 33);
-    rect(paint, 0x453348, side - 2, base - 12, 12, 5);
+function strikePose(player) {
+  const definition = ATTACKS[player.attackId];
+  const [ready, initial, followThrough] = STRIKES[player.attackId];
+  const { startup, active, recovery } = definition;
+  const at = player.stateTick;
+  const baseline = player.weapon === 'daga' ? [0, 0, 10, 4, 0.23] : READY;
+  if (at < startup - 1) return blendPose(baseline, ready, (at + 1) / Math.max(1, startup - 1));
+  if (at < startup) return blendPose(ready, initial, 0.32);
+  if (at < startup + active) {
+    return blendPose(initial, followThrough, (at - startup) / Math.max(1, Math.min(active - 1, 6)));
   }
+  const released = at - startup - active;
+  return blendPose(followThrough, baseline, (released + 1) / Math.max(1, recovery * 0.85));
 }
 
-function environment(paint) {
-  const { width, height, floor, platforms } = ARENA;
-  rect(paint, PALETTE.sky, 0, 0, width, height);
-  for (let band = 0; band < 17; band++) {
-    rect(paint, 0x5d3a64, 0, band * 24, width, 24, band * 0.021);
+function playerKinetics(player, tick) {
+  const { state, stateTick, weapon } = player;
+  const rolling = state === 'dodge';
+  const guarding = state === 'guard' || state === 'parry';
+  const hurt = state === 'hurt' || state === 'dead';
+  const tempo = (tick * 0.53) % (Math.PI * 2);
+  const run = player.state === 'run' ? Math.sin(tempo) * Math.min(12, 3 + Math.abs(player.vx) * 2) : 0;
+  const swing = player.state === 'run' ? Math.cos(tempo) * 9 : 0;
+  const restAngle = weapon === 'daga' ? 0.23 : -1.19;
+  let key = [0, Math.sin(tick * 0.10) * 0.9, 10, 4, restAngle];
+  let tuck = 0;
+  if (state === 'attack') key = strikePose(player);
+  else if (state === 'run') key = [4, Math.abs(run) * 0.16, 9 - swing * 0.25, 3 + swing * 0.45, restAngle + swing * 0.016];
+  else if (state === 'jump' || state === 'fall') {
+    const lift = clamp01((-player.vy + 2) / 12);
+    tuck = 3 + lift * 10;
+    key = [3 + lift * 3, lift * 5 - 2, 12 + lift * 4, 3 - lift * 10, restAngle + lift * 0.28];
+  } else if (rolling) {
+    tuck = Math.sin(clamp01((stateTick + 1) / 18) * Math.PI) * 12;
+    key = [2, 3 + tuck * 1.6, 10, 9, restAngle];
+  } else if (guarding) {
+    const snap = state === 'parry' ? 1 - clamp01(stateTick / 8) : 0;
+    const raised = clamp01((stateTick + 1) / 4);
+    const angle = weapon === 'daga' ? -0.92 : -0.72;
+    key = [-4 + snap * 4, 7 - snap * 2, 11 + 14 * raised + snap * 9, 4 - 12 * raised, angle + snap * 0.24];
+  } else if (hurt) {
+    const recoil = Math.max(0, 1 - stateTick / 18);
+    key = [-2 - recoil * 10, 8 + recoil * 7, 14, 2 + recoil * 7, restAngle - recoil * 0.6];
+  } else if (state === 'swap') {
+    const reach = Math.sin(clamp01((stateTick + 1) / 9) * Math.PI);
+    key = [-3 * reach, 2, 10 - 13 * reach, 4 - 12 * reach, restAngle - reach * 0.6];
   }
+  const [bodyX, crouch, handX, handOffset, angle] = key;
+  const center = -39 + crouch;
+  return { bodyX, center, handX, handY: center + handOffset, angle, run, tuck, swing };
+}
 
-  for (let index = 0; index < 74; index++) {
-    const x = (53 + index * 131) % width;
-    const y = 22 + (index * 59) % 284;
-    const size = index % 7 === 0 ? 2 : 1;
-    rect(paint, 0xd8b8a3, x, y, size, size, 0.14 + index % 5 * 0.13);
-  }
-  const moonX = width * 0.67;
-  const moonY = 126;
-  for (const radius of [123, 115, 107, 99, 93, 87]) {
-    circle(paint, 0xc58b92, moonX, moonY, radius, 0.045);
-  }
-  circle(paint, 0xe1b1a4, moonX, moonY, 68);
-  circle(paint, PALETTE.moon, moonX - 5, moonY - 5, 61, 0.37);
-  for (let index = 0; index < 14; index++) {
-    const y = moonY - 51 + index * 7;
-    const half = Math.sqrt(68 ** 2 - (y - moonY) ** 2);
-    rect(paint, 0x9b637b, moonX - half + 6, y, half * 1.77, 2 + index % 3, 0.12);
-  }
-  for (const [x, y, span] of [[75, 196, 290], [429, 178, 210], [668, 153, 251], [115, 232, 348]]) {
-    polygon(paint, 0x352b3d, [x, y, x + span * 0.31, y - 5, x + span, y + 1, x + span * 0.59, y + 3], 0.75);
-  }
-  polygon(paint, 0x393347, [0, 291, 80, 280, 191, 240, 288, 249, 399, 291,
-    474, 272, 572, 287, 679, 239, 810, 270, 960, 234, 960, 447, 0, 447]);
-  polygon(paint, 0x30283a, [0, 330, 99, 300, 229, 333, 395, 279, 485, 315,
-    613, 329, 771, 275, 878, 314, 960, 299, 960, 447, 0, 447]);
-  distantMarkers(paint, 0x2b2737, floor - 49, 33, 57);
-  distantMarkers(paint, 0x232333, floor - 22, 33, 39);
-  for (let index = 0; index < 9; index++) {
-    const x = index * 119 - 83;
-    polygon(paint, 0x7b6d89, [x, 351 + index % 3 * 16, x + 108, 346 + index % 3 * 16,
-      x + 262, 354 + index % 3 * 16, x + 53, 356 + index % 3 * 16], 0.09);
-  }
-
-  gate(paint, Math.round(width * 0.52), floor, 166, 187);
-  mausoleum(paint, 117, floor, 75, 149);
-  mausoleum(paint, 768, floor, 70, 104);
-  for (const x of [27, 218, 375, 611, 878]) {
-    polygon(paint, 0x282535, [x - 14, floor, x - 9, floor - 57, x, floor - 67,
-      x + 11, floor - 56, x + 14, floor]);
-    line(paint, 0x40384b, 2, [x - 8, floor - 56, x, floor - 65, x + 10, floor - 56, x + 10, floor - 15]);
-    rect(paint, 0x413349, x - 4, floor - 49, 8, 1);
-  }
-  for (const x of [92, Math.round(width * 0.52) - 112, Math.round(width * 0.52) + 112, width - 92]) {
-    rect(paint, 0x453346, x - 6, floor - 55, 12, 55);
-    rect(paint, 0x514156, x - 9, floor - 54, 18, 8);
-    circle(paint, 0xf18463, x, floor - 58, 16, 0.07);
-    circle(paint, 0xf18463, x, floor - 58, 8, 0.14);
-    polygon(paint, 0xe98d6d, [x, floor - 68, x + 3, floor - 61, x + 1, floor - 57, x - 3, floor - 59]);
-  }
-
-  rect(paint, 0x241f2d, 0, floor, width, height - floor);
-  rect(paint, 0x7a5c61, 0, floor, width, 2);
-  rect(paint, 0x3d3141, 0, floor + 2, width, 8);
-  rect(paint, 0x151722, 0, floor + 10, width, 4);
-  for (let row = 0; row < 3; row++) {
-    const y = floor + 15 + row * 19;
-    for (let index = 0; index <= 24; index++) {
-      const x = index * 42 - row * 15 - 10;
-      rect(paint, 0x2f2b3a, x, y, 39, 15, 0.62 - row * 0.13);
-      line(paint, 0x60505f, 1, [x + 6, y + 3, x + 18 + index % 5, y + 3], 0.35);
-    }
-  }
-  rect(paint, PALETTE.ink, 0, height - 20, width, 20, 0.42);
-
-  for (const platform of platforms) {
-    const { x, y, width: span, height: depth } = platform;
-    rect(paint, 0x201e2c, x, y, span, depth);
-    rect(paint, 0x756169, x, y, span, 2);
-    rect(paint, 0x3f3441, x + 1, y + 2, span - 2, Math.min(7, depth - 2));
-    for (let offset = 8; offset < span - 6; offset += 15) {
-      rect(paint, 0x5d4e5d, x + offset, y + 3, 1, 5);
-    }
-  }
+function toolAnchor(pose, weapon) {
+  const { handX, handY, angle } = pose;
+  const axisX = Math.cos(angle);
+  const axisY = Math.sin(angle);
+  const reach = weapon === 'daga' ? 21 : 43;
+  return { axisX, axisY, x: handX + axisX * reach, y: handY + axisY * reach };
 }
 
 function playerPose(paint, player, tick) {
-  const attack = ATTACKS[player.attackId];
-  const swinging = player.state === 'attack';
-  const airborne = !player.grounded;
-  const dodging = player.state === 'dodge';
-  const guarding = player.state === 'guard' || player.state === 'parry';
-  const hurt = player.state === 'hurt' || player.state === 'dead';
-  const tempo = Math.sin(tick * 0.53);
-  const run = player.state === 'run' ? tempo * 12 : 0;
-  const crouch = dodging ? 23 : guarding ? 7 : 0;
-  const stride = airborne ? 8 : run;
-  const center = -39 + crouch;
-  const headY = center - 23 + (player.state === 'run' ? Math.abs(tempo) * 3 : 0);
-  const startup = attack?.startup ?? 7;
-  const active = attack?.active ?? 4;
-  const progress = Phaser.Math.Clamp((player.stateTick - startup + 1) / active, 0, 1);
-  const overhead = ['f-04', 'f-06'].includes(player.attackId);
-  const handX = swinging ? 10 + Math.sin(progress * Math.PI) * 31 : 10;
-  const handY = swinging ? center - 10 + (overhead ? -28 : -11) * Math.sin(progress * Math.PI) : center + 4;
-  const glow = player.state === 'parry' ? PALETTE.gold : PALETTE.bone;
+  const { state, stateTick, grounded } = player;
+  const { bodyX, center, handX, handY, run, tuck, swing } = playerKinetics(player, tick);
+  const dodging = state === 'dodge';
+  const guarding = state === 'guard' || state === 'parry';
+  const hurt = state === 'hurt' || state === 'dead';
+  const headY = center - 23;
+  const wood = hurt ? 0xad6769 : 0xb8a58b;
+  const frame = 0x514c55;
+  const edge = state === 'parry' ? PALETTE.gold : 0xd4c4a6;
 
-  if (dodging) {
-    arc(paint, PALETTE.violet, 3, 0, -14, 16, -1.8 + player.stateTick * 0.45,
-      1.9 + player.stateTick * 0.45, 0.7);
-    line(paint, 0xb298b4, 2, [-39, -4, -18, -4], 0.64);
-    line(paint, 0xb298b4, 1, [-49, -1, -27, -1], 0.46);
+  const stride = grounded ? run : 5;
+  const rearFoot = -2 - Math.max(0, swing) * 0.87 - tuck * 0.8;
+  const leadFoot = -2 - Math.max(0, -swing) * 0.87 - tuck * 1.3;
+  const turn = dodging ? clamp01((stateTick - 2) / 13) * Math.PI * 2 : 0;
+  paint.save();
+  if (turn) {
+    paint.translateCanvas(0, -24);
+    paint.rotateCanvas(turn);
+    paint.translateCanvas(0, 24);
   }
-  if (player.invulnerable && tick % 8 < 4) {
-    paint.setAlpha(0.68);
-  } else {
-    paint.setAlpha(1);
-  }
+  const rearLeg = [bodyX - 7, center + 12, -6 + stride, rearFoot - 11, -9 + stride, rearFoot];
+  const leadLeg = [bodyX + 6, center + 12, 9 - stride, leadFoot - 12, 7 - stride, leadFoot];
+  line(paint, frame, 8, rearLeg);
+  line(paint, wood, 3, rearLeg);
+  line(paint, frame, 8, leadLeg);
+  line(paint, edge, 3, leadLeg);
+  line(paint, wood, 4, [-12 + stride, rearFoot, -3 + stride, rearFoot]);
+  line(paint, edge, 4, [6 - stride, leadFoot, 14 - stride, leadFoot]);
+  paint.translateCanvas(bodyX, 0);
+  const backHandX = guarding ? handX - 9 : dodging ? 2 : -12 - swing * 0.62;
+  const rearArm = [-8, center - 11, -16, center + 4, backHandX, center + 5 - tuck * 0.28];
+  line(paint, frame, 8, rearArm);
+  line(paint, wood, 2.8, rearArm);
+  polygon(paint, frame, [-10, center - 16, 10, center - 16, 12, center - 8, 8, center + 11,
+    -8, center + 11, -12, center - 8]);
+  polygon(paint, wood, [-7, center - 13, 7, center - 13, 9, center - 7, 6, center + 7,
+    -6, center + 7, -9, center - 7]);
+  line(paint, 0x6b5f5a, 1, [-7, center - 6, 7, center - 6]);
+  line(paint, 0x6b5f5a, 1, [-6, center + 1, 6, center + 1]);
+  line(paint, frame, 5, [0, center + 9, 0, center + 14]);
+  const elbowX = (handX + 12) * 0.5;
+  const elbowY = (handY + center - 5) * 0.5;
+  const leadArm = [8, center - 10, elbowX, elbowY, handX, handY];
+  line(paint, frame, 8, leadArm);
+  line(paint, edge, 3.1, leadArm);
+  circle(paint, frame, elbowX, elbowY, 3.2);
+  circle(paint, edge, handX, handY, 3.3);
+  rect(paint, frame, -2, headY + 5, 4, 5);
+  polygon(paint, frame, [-8, headY - 6, -6, headY - 11, 6, headY - 11, 8, headY - 6,
+    8, headY + 4, 5, headY + 7, -5, headY + 7, -8, headY + 4]);
+  rect(paint, wood, -6, headY - 7, 12, 11);
+  rect(paint, edge, -4, headY - 8, 8, 2);
+  paint.restore();
+}
 
-  line(paint, 0x221c2b, 9, [-7, center + 12, -6 + stride, -13, -9 + stride, -2]);
-  line(paint, 0x3e2d3e, 7, [6, center + 12, 9 - stride, -14, 7 - stride, -2]);
-  line(paint, 0x605064, 3, [-11 + stride, -2, -3 + stride, -2]);
-  line(paint, 0x776577, 3, [6 - stride, -2, 13 - stride, -2]);
-  polygon(paint, 0x391f30, [-9, center - 18, 13, center - 14, 19, center + 17,
-    7, center + 15, -3, center + 23, -22 - Math.abs(run), center + 18, -15, center - 7]);
-  polygon(paint, 0x743646, [-12, center - 18, -2, center - 11, -11, center + 11,
-    -24 - Math.abs(run), center + 18, -19, center - 4]);
-  line(paint, 0xa95362, 2, [-13, center - 19, -18, center + 1, -26 - Math.abs(run), center + 18], 0.76);
-  polygon(paint, 0x532a38, [9, center - 18, 18, center - 8, 16, center + 7, 5, center + 6, -2, center - 8]);
-  line(paint, 0xb47777, 2, [-2, center - 5, 11, center - 3]);
-  rect(paint, 0xe4b77a, 3, center + 6, 4, 4);
+function weaponTrace(player, tick) {
+  if (player.state !== 'attack') return null;
+  const strike = ATTACKS[player.attackId];
+  const elapsed = player.stateTick - strike.startup;
+  if (elapsed < 0 || elapsed >= Math.min(9, strike.active)) return null;
+  const pose = playerKinetics(player, tick);
+  const { x, y, axisX, axisY } = toolAnchor(pose, player.weapon);
+  const edge = player.weapon === 'foice' ? 28 : 0;
+  return {
+    x: player.x + (pose.bodyX + x - axisY * edge) * player.facing,
+    y: player.y + (y + axisX * edge) * 0.72,
+    id: player.attackId,
+    born: tick,
+    weapon: player.weapon,
+  };
+}
 
-  line(paint, 0x2e2231, 8, [-10, center - 10, -16, center + 4, guarding ? -4 : -12, center + 5]);
-  line(paint, 0x805064, 7, [8, center - 11, 12, center - 3, handX, handY]);
-  circle(paint, glow, handX, handY, 3);
-
-  polygon(paint, hurt ? 0xd77a7d : 0xd9cbaa, [-8, headY - 10, 6, headY - 11,
-    13, headY - 4, 11, headY + 4, 5, headY + 8, -3, headY + 8, -7, headY + 3]);
-  polygon(paint, glow, [-7, headY - 8, 6, headY - 9, 11, headY - 4, -5, headY]);
-  rect(paint, PALETTE.ink, 5, headY - 2, 5, 3);
-  rect(paint, 0x544355, 4, headY + 4, 6, 1);
-  polygon(paint, 0x25202b, [-13, headY - 9, -8, headY - 13, -5, headY - 23,
-    7, headY - 23, 11, headY - 13, 19, headY - 10, 16, headY - 7, -12, headY - 7]);
-  line(paint, 0x8e475b, 2, [-6, headY - 14, 10, headY - 14]);
-  line(paint, 0x635063, 1, [-10, headY - 9, 18, headY - 9]);
-
-  if (dodging || player.state === 'dead') return;
-  if (player.weapon === 'foice') {
-    const angle = swinging
-      ? (overhead ? -2.7 : -1.9) + progress * 2.1
-      : guarding ? -0.72 : -1.19;
-    const shaftX = Math.cos(angle);
-    const shaftY = Math.sin(angle);
-    const tipX = handX + shaftX * 43;
-    const tipY = handY + shaftY * 43;
-    const backX = handX - shaftX * 28;
-    const backY = handY - shaftY * 28;
-    line(paint, 0x161619, 5, [backX, backY, tipX, tipY]);
-    line(paint, 0xa8816f, 2, [backX, backY, tipX, tipY]);
-    const bladeX = -shaftY;
-    const bladeY = shaftX;
-    polygon(paint, 0x99b1b9, [tipX - bladeX * 6, tipY - bladeY * 6,
-      tipX + bladeX * 10 + shaftX * 4, tipY + bladeY * 10 + shaftY * 4,
-      tipX + bladeX * 30 - shaftX * 3, tipY + bladeY * 30 - shaftY * 3,
-      tipX + bladeX * 38 - shaftX * 16, tipY + bladeY * 38 - shaftY * 16,
-      tipX + bladeX * 19 - shaftX * 7, tipY + bladeY * 19 - shaftY * 7,
-      tipX - shaftX * 7, tipY - shaftY * 7]);
-    line(paint, glow, 1.5, [tipX - bladeX * 5, tipY - bladeY * 5,
-      tipX + bladeX * 28, tipY + bladeY * 28,
-      tipX + bladeX * 38 - shaftX * 16, tipY + bladeY * 38 - shaftY * 16]);
-  } else {
-    const tipX = handX + (swinging ? 24 : 17);
-    const tipY = handY + (swinging ? -11 + progress * 16 : 5);
-    line(paint, 0x9c7668, 3, [handX - 3, handY + 6, handX + 4, handY - 5]);
-    polygon(paint, 0xc4dfdf, [handX + 3, handY - 3, tipX, tipY, handX + 7, handY + 4]);
-    line(paint, glow, 1, [handX + 3, handY - 3, tipX, tipY]);
+function drawTrace(paint, points, tick) {
+  for (let index = 1; index < points.length; index++) {
+    const a = points[index - 1];
+    const b = points[index];
+    if (a.id !== b.id || b.born - a.born > 4) continue;
+    const gain = clamp01(1 - (tick - a.born) / 8);
+    const color = b.weapon === 'daga' ? PALETTE.mint : PALETTE.gold;
+    const stroke = [a.x, a.y, b.x, b.y];
+    line(paint, color, 7 * gain + 2, stroke, gain * 0.22);
+    line(paint, PALETTE.bone, 1.8, stroke, gain * 0.68);
   }
 }
 
 function enemyPose(paint, enemy, tick) {
   const boss = enemy.kind === 'guardiao';
-  const stepOffset = ['walk', 'attack'].includes(enemy.state) ? Math.sin(tick * 0.44) * 6 : 0;
+  const stride = Math.sin(tick * (boss ? 0.37 : 0.56));
+  const stepOffset = ['walk', 'attack'].includes(enemy.state) ? stride * (boss ? 6 : 9) : 0;
   const winding = enemy.state === 'telegraph';
   const striking = enemy.state === 'attack';
+  const recovering = enemy.state === 'recover';
   const hit = enemy.state === 'hurt' || enemy.state === 'airborne';
+  const sweep = enemy.attackId === 'boss-sweep';
+  const charge = enemy.attackId === 'boss-charge';
+  const fissure = enemy.attackId === 'boss-fissure';
+  const windup = winding ? clamp01((enemy.stateTick + 1) / (boss ? 26 : 16)) : 0;
+  const follow = recovering ? 1 - clamp01(enemy.stateTick / 14) : 0;
+  const extension = striking ? 1 : follow * 0.55;
   const height = enemy.h;
   const width = Math.max(enemy.w, height * 0.53);
-  const center = -height * 0.54 + (winding ? 5 : 0);
-  const nose = striking ? width * 0.63 : width * 0.32;
+  const center = -height * 0.54 + (fissure && winding ? -6 : 7 * windup) + follow * 9;
+  const nose = width * (0.32 + extension * (boss ? 0.22 : 0.45) - windup * 0.17);
   const rim = boss ? 0xa49a9d : 0x708b8c;
   const shade = boss ? 0x5c4d60 : 0x394b57;
   const highlight = winding ? PALETTE.gold : hit ? 0xffb8a2
     : enemy.phase === 2 ? PALETTE.vermilion : PALETTE.mint;
 
-  polygon(paint, 0x1d2030, [-width * 0.49, center - 12, -width * 0.22, center - 29,
+  const recoil = hit ? -7 * (1 - clamp01(enemy.stateTick / 10)) : 0;
+  paint.save();
+  paint.translateCanvas(recoil, 0);
+  polygon(paint, 0x171b29, [-width * 0.49, center - 12, -width * 0.22, center - 29,
     width * 0.38, center - 24, nose, center, width * 0.33, 0, -width * 0.27, -2]);
   polygon(paint, shade, [-width * 0.4, center - 11, -width * 0.25, center - 26,
     width * 0.21, center - 18, width * 0.15, center + 11, -width * 0.29, -7]);
   line(paint, rim, 2, [-width * 0.42, center - 10, -width * 0.23, center - 25, width * 0.27, center - 18]);
   line(paint, shade, 6, [-width * 0.17, center + 5, -width * 0.33 + stepOffset, -3]);
   line(paint, rim, 4, [width * 0.21, center + 8, width * 0.32 - stepOffset, -2]);
+  const foot = width * 0.32 - stepOffset;
+  line(paint, 0x1a1926, boss ? 5 : 3, [foot - 3, -2, foot + 6, -2]);
 
-  const headY = boss ? -height + 10 : center - 10;
-  const headX = boss ? 5 : width * 0.35;
+  const headY = boss ? center - 25 + follow * 5 : center - 10 + extension * 4;
+  const headX = boss ? 5 + extension * 5 : width * 0.30 + extension * 10 - windup * 6;
   const headW = boss ? 16 : 12;
   polygon(paint, hit ? 0xa66b71 : rim, [headX - headW, headY - 5, headX - headW + 6, headY - 15,
     headX + headW - 2, headY - 14, headX + headW, headY + 4, headX + 3, headY + 13,
@@ -320,40 +283,71 @@ function enemyPose(paint, enemy, tick) {
   line(paint, PALETTE.ink, 1.5, [headX - 2, headY + 4, headX + 4, headY + 7, headX + 10, headY + 4]);
 
   if (boss) {
-    line(paint, 0x332b39, 10, [10, center - 4, 19, center + 14, nose + 9, center + 10]);
-    line(paint, rim, 3, [9, center - 5, 20, center + 13, nose + 7, center + 10]);
-    const bladeX = winding ? -17 : nose + 9;
-    const bladeY = winding ? center - 30 : center + 10;
-    line(paint, 0x9b7f82, 5, [bladeX - 12, bladeY + 19, bladeX + 35, bladeY - 25]);
-    polygon(paint, 0x806b78, [bladeX + 16, bladeY - 8, bladeX + 29, bladeY - 37,
-      bladeX + 51, bladeY - 35, bladeX + 44, bladeY - 8, bladeX + 28, bladeY - 2]);
-    line(paint, rim, 2, [bladeX + 28, bladeY - 36, bladeX + 51, bladeY - 35, bladeX + 44, bladeY - 9]);
+    const wrist = [16 + extension * 17 - windup * (sweep ? 36 : 9),
+      center + 6 - windup * (fissure ? 35 : 12) + (fissure ? extension * 20 : 0)];
+    polygon(paint, 0x373043, [-27, center - 21, -15, center - 32, 2, center - 24,
+      -3, center - 15, -21, center - 12]);
+    line(paint, 0x88788b, 2, [-27, center - 21, -15, center - 32, 2, center - 24]);
+    polygon(paint, 0x756277, [4, center - 18, 16, center - 22, 24, center - 13, 14, center - 7, 7, center - 9]);
+    line(paint, 0x332b39, 10, [10, center - 9, (20 + wrist[0]) * 0.5, center + 9, ...wrist]);
+    line(paint, rim, 2, [10, center - 10, (20 + wrist[0]) * 0.5, center + 8, ...wrist]);
+    const angle = -0.79 - (fissure ? 1.1 : charge ? 0.2 : 0.65) * windup
+      + (fissure ? 1.85 : charge ? 0.64 : 1.02) * extension;
+    paint.save();
+    paint.translateCanvas(...wrist);
+    paint.rotateCanvas(angle);
+    line(paint, 0x9b7f82, 5, [-22, 0, 43, 0]);
+    polygon(paint, 0x806b78, [21, 2, 34, -21, 52, -20, 62, -3, 43, 8, 28, 7]);
+    line(paint, rim, 2, [34, -21, 52, -20, 62, -3, 43, 8]);
+    paint.restore();
+    if (enemy.phase === 2) {
+      line(paint, 0xd18378, 1.4, [-8, center - 13, -3, center - 5, -7, center, 3, center + 12], 0.78);
+    }
   } else {
-    line(paint, shade, 7, [width * 0.21, center, nose, center + 7, nose + 5, center + 14]);
-    line(paint, rim, 2, [width * 0.21, center - 3, nose, center + 3]);
+    const pawY = center + 13 - extension * 8 + windup * 5;
+    line(paint, shade, 7, [width * 0.21, center, nose, center + 7, nose + 5, pawY]);
+    line(paint, rim, 2, [width * 0.21, center - 3, nose, center + 3, nose + 7, pawY - 2]);
+    for (let index = 0; index < 3; index++) {
+      line(paint, rim, 1, [nose + 4, pawY - 4 + index * 2, nose + 9 + extension * 4, pawY - 3 + index * 2]);
+    }
   }
+  paint.restore();
 }
 
 function floorSignals(paint, enemy, tick) {
   const warning = enemy.state === 'telegraph';
   if ((!warning && enemy.state !== 'attack') || !enemy.attackBox) return;
   const { x, width } = enemy.attackBox;
-  const pulse = 0.28 + Math.sin(tick * 0.31) * 0.1;
+  const pulse = 0.29 + Math.sin(tick * 0.25) * 0.07;
   const bottom = enemy.y;
-  rect(paint, PALETTE.vermilion, x, bottom - 5, width, 5, warning ? pulse : 0.7);
-  line(paint, PALETTE.gold, 1, [x, bottom - 5, x + width, bottom - 5], 0.74);
+  const accent = enemy.unblockable ? PALETTE.vermilion : PALETTE.gold;
+  rect(paint, PALETTE.vermilion, x, bottom - 5, width, 5, warning ? pulse : 0.64);
+  line(paint, accent, 1, [x, bottom - 6, x + width, bottom - 6], 0.74);
+  for (const edge of [x, x + width]) {
+    line(paint, accent, 1.25, [edge, bottom - 11, edge, bottom - 2], warning ? 0.73 : 0.85);
+  }
+  if (enemy.attackId === 'boss-charge') {
+    for (let offset = 9; offset < width - 8; offset += 16) {
+      const point = x + offset;
+      line(paint, accent, 1.4, [point - enemy.facing * 4, bottom - 11, point, bottom - 7,
+        point - enemy.facing * 4, bottom - 3], 0.73);
+    }
+  }
   if (enemy.unblockable) {
     for (let offset = 5; offset < width - 6; offset += 12) {
-      line(paint, PALETTE.vermilion, 2, [x + offset, bottom - 2, x + offset + 3, bottom - (warning ? 10 : 27),
-        x + offset + 6, bottom - 2], warning ? 0.6 : 0.92);
+      const spike = warning ? 9 + offset % 7 : 22 + offset % 5;
+      line(paint, PALETTE.vermilion, 2, [x + offset, bottom - 2, x + offset + 3, bottom - spike,
+        x + offset + 6, bottom - 2], warning ? 0.64 : 0.84);
     }
   }
   if (!warning) return;
-  const sign = enemy.x + enemy.facing * 17;
-  polygon(paint, PALETTE.gold, [sign, bottom - 11, sign - 4, bottom - 17, sign + 4, bottom - 17], 0.78);
-  const high = enemy.y - enemy.h - 18;
-  polygon(paint, PALETTE.gold, [enemy.x, high - 5, enemy.x + 4, high,
-    enemy.x, high + 5, enemy.x - 4, high], 0.92);
+  const high = bottom - enemy.h - 18;
+  if (enemy.unblockable) {
+    line(paint, accent, 1.6, [enemy.x - 6, high + 4, enemy.x, high - 7, enemy.x + 6, high + 4, enemy.x - 6, high + 4], 0.9);
+  } else {
+    polygon(paint, accent, [enemy.x, high - 5, enemy.x + 4, high,
+      enemy.x, high + 5, enemy.x - 4, high], 0.92);
+  }
 }
 
 function impact(paint, effect) {
@@ -363,31 +357,54 @@ function impact(paint, effect) {
     if (attackId === 'boss-fissure') return;
     const fromPlayer = id === 'player';
     const dagger = weapon === 'daga' || attackId?.startsWith('d-');
-    const radius = (fromPlayer ? (ATTACKS[attackId]?.reach ?? 55) * 0.74 : id.startsWith('guardiao') ? 79 : 42)
-      + age * 1.1;
-    const direction = attackId === 'f-04' ? -1.65 : attackId === 'f-06' ? 0.6 : -0.2;
+    const radius = fromPlayer ? (ATTACKS[attackId]?.reach ?? 55) * 0.74 : id.startsWith('guardiao') ? 82 : 34;
+    const direction = attackId === 'f-04' ? -0.87 : attackId === 'f-06' ? 0.53 : -0.21;
     const center = facing < 0 ? Math.PI - direction : direction;
     const color = fromPlayer ? dagger ? PALETTE.mint : PALETTE.gold : PALETTE.vermilion;
-    arc(paint, color, 6 * fade + 1, x, y,
-      radius, center - 0.64, center + 0.63, fade * 0.36);
-    arc(paint, fromPlayer && !dagger ? PALETTE.bone : color, 1.7, x, y,
-      radius + 2, center - 0.51, center + 0.42, fade * 0.86);
+    if (dagger || attackId === 'boss-charge') {
+      for (let index = 0; index < 3; index++) {
+        const extent = radius * (0.57 + 0.14 * index);
+        const top = y - 5 + index * 4;
+        line(paint, color, index === 1 ? 2 : 1, [x + facing * (extent * 0.5), top,
+          x + facing * (extent + age * 1.3), top - 2], fade * (0.32 + index * 0.09));
+      }
+    } else {
+      const spread = attackId === 'f-04' ? 0.78 : 0.45;
+      arc(paint, color, 4 * fade + 1, x, y,
+        radius + age * 0.63, center - spread, center + spread, fade * 0.31);
+      arc(paint, fromPlayer ? PALETTE.bone : color, 1.5, x, y,
+        radius + 2, center - spread * 0.8, center + spread * 0.73, fade * 0.75);
+    }
     return;
   }
-  const color = type === 'hurt' ? PALETTE.vermilion
-    : type === 'parry' || type === 'guard' ? PALETTE.gold
-      : ['jump', 'land', 'dodge'].includes(type) ? PALETTE.violet : PALETTE.mint;
-  const count = ['parry', 'hit', 'defeat'].includes(type) ? 9 : 4;
+  if (['jump', 'land', 'dodge'].includes(type)) {
+    const spread = type === 'land' ? 1.6 : 1;
+    for (let index = 0; index < 5; index++) {
+      const direction = index % 2 ? -1 : 1;
+      const sx = x + direction * (4 + age * spread + index * 3);
+      rect(paint, PALETTE.violet, sx, y - 1 - age * (0.25 + index * 0.14), 3 + index % 2, 1.6,
+        fade * (0.48 + index * 0.04));
+    }
+    if (effect.count === 2) {
+      arc(paint, PALETTE.violet, 1.5, x, y - 6, 8 + age, 0.23, 2.9, fade * 0.69);
+    }
+    return;
+  }
+  const color = type === 'hurt' || type === 'phase' ? PALETTE.vermilion
+    : type === 'parry' || type === 'guard' ? PALETTE.gold : PALETTE.mint;
+  const count = { parry: 8, hit: 7, defeat: 9, phase: 10 }[type] ?? 4;
   for (let index = 0; index < count; index++) {
     const angle = index / count * Math.PI * 2 + 0.17;
-    const distance = age * (1.2 + index % 3 * 0.5);
+    const distance = age * (0.9 + index % 3 * 0.48);
     const sx = x + Math.cos(angle) * distance;
-    const sy = y + Math.sin(angle) * distance;
-    line(paint, color, 1 + fade * 1.8, [sx, sy,
-      sx + Math.cos(angle) * (3 + fade * 7), sy + Math.sin(angle) * (3 + fade * 7)], fade * 0.9);
+    const sy = y + Math.sin(angle) * distance - (effect.launched || type === 'defeat' ? age * 0.66 : 0);
+    line(paint, color, 1 + fade * 1.4, [sx, sy,
+      sx + Math.cos(angle) * (2 + fade * 5), sy + Math.sin(angle) * (2 + fade * 5)], fade * 0.82);
   }
   if (type === 'parry') {
-    arc(paint, PALETTE.gold, 2, x, y, 12 + age * 2.1, 0, Math.PI * 2, fade * 0.8);
+    const width = 8 + age * 1.65;
+    line(paint, PALETTE.gold, 1.9, [x - width, y, x, y - width * 0.72,
+      x + width, y, x, y + width * 0.72, x - width, y], fade * 0.73);
   }
 }
 
@@ -396,20 +413,28 @@ export class Arena extends Phaser.Scene {
     super('arena');
   }
 
+  preload() {
+    this.load.image('cemetery-backdrop', cemeteryBackdrop);
+    preloadActorSprites(this);
+  }
+
   create() {
     this.simulation = createSimulation();
     this.inputAdapter = this.registry.get('inputAdapter');
     this.remainder = 0;
     this.effects = [];
+    this.trace = [];
+    this.visualTick = 0;
     this.statusText = '';
     this.statusUntil = 0;
     this.hudSignature = '';
 
-    environment(this.add.graphics());
-    this.atmosphere = this.add.graphics();
+    this.scenery = createScenery(this, ARENA);
+    this.actorSprites = createActorSprites(this);
     this.shadows = this.add.graphics();
     this.actors = new Map();
-    this.playerPaint = this.add.graphics();
+    this.playerPaint = this.add.graphics().setDepth(3);
+    this.tracePaint = this.add.graphics().setDepth(4);
     this.effectPaint = this.add.graphics().setDepth(5);
     this.debugPaint = this.add.graphics().setDepth(6);
     this.hudPaint = this.add.graphics().setDepth(7);
@@ -423,6 +448,11 @@ export class Arena extends Phaser.Scene {
       backgroundColor: '#17141e',
       padding: { x: 12, y: 7 },
     }).setOrigin(0.5, 0).setDepth(8).setVisible(false);
+    if (this.registry.get('domHud')) {
+      this.weaponLabel.setVisible(false);
+      this.enemyLabel.setVisible(false);
+      this.hudPaint.setVisible(false);
+    }
 
     this.renderArena();
     this.publishHud();
@@ -434,12 +464,23 @@ export class Arena extends Phaser.Scene {
     while (this.remainder >= STEP_MS) {
       step(model, this.inputAdapter?.sample() ?? {});
       this.remainder -= STEP_MS;
+      this.visualTick += 1;
       for (const event of model.events) this.present(event);
       for (const effect of this.effects) effect.age++;
       this.effects = this.effects.filter((effect) => effect.age < effect.duration);
+      this.recordTrace();
     }
     this.renderArena();
     this.publishHud();
+  }
+
+  recordTrace() {
+    this.trace = this.trace.filter(({ born }) => this.visualTick - born < 8);
+    if (this.simulation.outcome !== 'playing') return;
+    const next = weaponTrace(this.simulation.player, this.visualTick);
+    if (!next) return;
+    const last = this.trace.at(-1);
+    if (!last || Math.abs(last.x - next.x) + Math.abs(last.y - next.y) > 1.4) this.trace.push(next);
   }
 
   present(event) {
@@ -448,6 +489,7 @@ export class Arena extends Phaser.Scene {
       this.statusText = '';
       this.statusUntil = 0;
       this.effects = [];
+      this.trace = [];
       return;
     }
     if (EVENT_LABELS[event.type]) {
@@ -457,27 +499,32 @@ export class Arena extends Phaser.Scene {
     if (['swing', 'parry', 'guard', 'hurt', 'defeat', 'hit', 'jump', 'land', 'dodge', 'phase'].includes(event.type)) {
       const actor = event.id === 'player' ? player : enemies.find(({ id }) => id === event.id);
       const floorCue = ['jump', 'land', 'dodge'].includes(event.type);
+      if (this.effects.length >= 22) this.effects.shift();
+      const offset = ['parry', 'guard'].includes(event.type) ? player.facing * 16 : 0;
       this.effects.push({
         ...event,
+        x: event.x + offset,
         y: event.y - (floorCue ? 1 : (actor?.h ?? player.h) * 0.49),
-        facing: actor?.facing ?? player.facing,
+        facing: event.facing ?? actor?.facing ?? player.facing,
         weapon: event.id === 'player' ? player.weapon : undefined,
         age: 0,
-        duration: event.type === 'parry' ? 18 : 12,
+        duration: event.type === 'parry' ? 17 : event.type === 'swing' ? 8 : 12,
       });
     }
-    this.playCue(event.type);
+    this.playCue(event);
   }
 
-  playCue(type) {
+  playCue({ type, id, attackId }) {
     const context = this.sound.context;
     if (!context || context.state !== 'running' || this.sound.mute || this.registry.get('muted')) return;
     const tones = {
-      swing: [190, 98, 0.075, 'triangle', 0.027],
+      swing: id === 'player' && attackId?.startsWith('d-')
+        ? [410, 168, 0.05, 'triangle', 0.016] : [190, 98, 0.075, 'triangle', 0.026],
       hit: [114, 58, 0.095, 'triangle', 0.05],
       guard: [270, 140, 0.10, 'triangle', 0.04],
       parry: [720, 1150, 0.15, 'sine', 0.05],
       hurt: [105, 62, 0.17, 'sawtooth', 0.027],
+      phase: [103, 143, 0.25, 'triangle', 0.034],
       victory: [332, 497, 0.28, 'sine', 0.042],
     };
     const tone = tones[type];
@@ -499,36 +546,40 @@ export class Arena extends Phaser.Scene {
 
   renderArena() {
     const { player, enemies, tick, outcome } = this.simulation;
-    this.atmosphere.clear();
-    for (let index = 0; index < 24; index++) {
-      const x = (index * 159 + tick * (0.32 + index % 3 * 0.09)) % ARENA.width;
-      const y = ARENA.floor - 16 - (index * 43 + tick * (0.2 + index % 5 * 0.02)) % 145;
-      rect(this.atmosphere, index % 3 ? PALETTE.violet : PALETTE.gold, x, y, 2, 1, 0.18 + index % 6 * 0.05);
-    }
+    this.scenery.update(this.visualTick, player.x);
 
     this.shadows.clear();
     for (const entity of [player, ...enemies]) {
       if (entity.state === 'dead') continue;
       const shadowWidth = entity.w * (entity.grounded ? 1.35 : 0.8);
       this.shadows.fillStyle(PALETTE.ink, entity.grounded ? 0.76 : 0.28);
-      this.shadows.fillEllipse(entity.x, entity.grounded ? entity.y - 2 : ARENA.floor - 1, shadowWidth, 5);
+      const support = ARENA.platforms.find((surface) =>
+        entity.y <= surface.y && entity.x >= surface.x && entity.x <= surface.x + surface.width);
+      const shadowY = entity.grounded ? entity.y - 2 : (support?.y ?? ARENA.floor) - 1;
+      this.shadows.fillEllipse(entity.x, shadowY, shadowWidth, 5);
     }
     for (const enemy of enemies) floorSignals(this.shadows, enemy, tick);
 
-    this.playerPaint.clear().setPosition(Math.round(player.x), Math.round(player.y)).setScale(player.facing, 0.72);
+    const playerInAtlas = this.actorSprites.render(player, tick);
+    this.playerPaint.clear().setVisible(!playerInAtlas)
+      .setPosition(Math.round(player.x), Math.round(player.y)).setScale(player.facing, 0.72);
     this.playerPaint.setAngle(player.state === 'dead' ? -70 * player.facing : 0);
-    playerPose(this.playerPaint, player, tick);
+    this.playerPaint.setAlpha(player.invulnerable && player.state === 'hurt' ? 0.78 : 1);
+    if (!playerInAtlas) playerPose(this.playerPaint, player, tick);
 
     for (const enemy of enemies) {
-      if (!this.actors.has(enemy.id)) this.actors.set(enemy.id, this.add.graphics());
+      if (!this.actors.has(enemy.id)) this.actors.set(enemy.id, this.add.graphics().setDepth(3));
       const paint = this.actors.get(enemy.id);
       paint.clear().setPosition(Math.round(enemy.x), Math.round(enemy.y)).setScale(enemy.facing, 1);
-      paint.setVisible(enemy.state !== 'dead');
+      const enemyInAtlas = this.actorSprites.render(enemy, tick);
+      paint.setVisible(enemy.state !== 'dead' && !enemyInAtlas);
       if (paint.visible) enemyPose(paint, enemy, tick);
     }
     for (const [id, paint] of this.actors) {
       if (!enemies.some((enemy) => enemy.id === id)) paint.setVisible(false);
     }
+    this.tracePaint.clear();
+    if (!playerInAtlas) drawTrace(this.tracePaint, this.trace, this.visualTick);
     this.effectPaint.clear();
     for (const effect of this.effects) impact(this.effectPaint, effect);
     this.renderDebug();
@@ -536,7 +587,7 @@ export class Arena extends Phaser.Scene {
     const message = outcome === 'won' ? 'Treino concluído · use Reiniciar para repetir'
       : outcome === 'lost' ? 'Treino interrompido · use Reiniciar para tentar de novo'
         : tick < this.statusUntil ? this.statusText : '';
-    this.notice.setText(message).setVisible(Boolean(message));
+    this.notice.setText(message).setVisible(Boolean(message && !this.registry.get('domHud')));
   }
 
   renderDebug() {
