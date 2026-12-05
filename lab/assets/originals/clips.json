@@ -1,0 +1,118 @@
+{
+  "caveirinha": {
+    "pivot": [
+      0.5,
+      0.8125
+    ],
+    "scale": 1,
+    "clips": {
+      "idle": {
+        "frames": [
+          "cav-idle-00"
+        ]
+      },
+      "run": {
+        "frames": [
+          "cav-run-00",
+          "cav-run-01",
+          "cav-run-02",
+          "cav-run-03",
+          "cav-run-04",
+          "cav-run-05"
+        ],
+        "ticksPerFrame": 5,
+        "loop": true
+      },
+      "f-01": {
+        "frames": [
+          "cav-attack-00",
+          "cav-attack-01",
+          "cav-attack-02",
+          "cav-attack-03",
+          "cav-attack-07"
+        ],
+        "ticks": [
+          2,
+          3,
+          3,
+          4,
+          11
+        ],
+        "includesSwing": true
+      },
+      "f-02": {
+        "frames": [
+          "cav-attack-04",
+          "cav-attack-05",
+          "cav-attack-06",
+          "cav-attack-07"
+        ],
+        "ticks": [
+          7,
+          4,
+          6,
+          4
+        ],
+        "includesSwing": true
+      },
+      "f-03": {
+        "frames": [
+          "cav-attack-01",
+          "cav-attack-02",
+          "cav-attack-05",
+          "cav-attack-06",
+          "cav-attack-07"
+        ],
+        "ticks": [
+          7,
+          6,
+          5,
+          12,
+          6
+        ],
+        "includesSwing": true
+      },
+      "d-01": {
+        "frames": [
+          "cav-attack-08",
+          "cav-attack-09",
+          "cav-attack-10",
+          "cav-attack-11"
+        ],
+        "ticks": [
+          2,
+          2,
+          3,
+          8
+        ],
+        "includesSwing": true
+      }
+    }
+  },
+  "gato": {
+    "pivot": [
+      0.5,
+      0.8
+    ],
+    "scale": 1,
+    "clips": {
+      "idle": {
+        "frames": [
+          "gato-idle-00"
+        ]
+      },
+      "run": {
+        "frames": [
+          "gato-run-00",
+          "gato-run-01",
+          "gato-run-02",
+          "gato-run-03",
+          "gato-run-04",
+          "gato-run-05"
+        ],
+        "ticksPerFrame": 5,
+        "loop": true
+      }
+    }
+  }
+}

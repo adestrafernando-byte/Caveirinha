@@ -295,10 +295,15 @@ function flame(context, width, height, glowOnly) {
  * A baked three-plane cemetery followed by an animated fog and torch pass.
  * The terrain always follows ARENA coordinates, even when a custom sky is loaded.
  */
+export function preloadPilotScenery(scene) {
+  scene.load.image(BACKDROP_KEY, new URL('./assets/pilot/bg_moon.webp', import.meta.url).href);
+  scene.load.image('pilot-ground', new URL('./assets/pilot/ground.webp', import.meta.url).href);
+}
+
 export function createScenery(scene, arena = ARENA) {
   const { width, height, floor } = arena;
   const torchPositions = [93, Math.round(width * 0.4), Math.round(width * 0.61), width - 96];
-  const lanternPositions = [[0.091, 0.544], [0.433, 0.543], [0.677, 0.466], [0.945, 0.465]];
+  const lanternPositions = [[0.217, 0.779], [0.323, 0.682], [0.43, 0.845], [0.616, 0.722]];
   const textures = [];
   const createLayerTexture = (name, w, h, draw) => {
     const texture = bake(scene, `${scene.sys.settings.key}-scenery-${name}`, w, h, draw);
@@ -309,8 +314,8 @@ export function createScenery(scene, arena = ARENA) {
   let backdrop;
   let distant;
   if (hasBackdrop) {
-    backdrop = scene.add.image(width / 2, height / 2, BACKDROP_KEY).setDepth(-90);
-    const scale = Math.max((width + 20) / backdrop.width, height / backdrop.height);
+    backdrop = scene.add.image(width / 2, floor / 2, BACKDROP_KEY).setDepth(-90);
+    const scale = Math.max((width + 20) / backdrop.width, floor / backdrop.height);
     backdrop.setScale(scale);
     const veil = scene.add.graphics().setDepth(-86);
     veil.fillStyle(0x201b2d, 0.14).fillRect(0, 0, width, height);
@@ -330,6 +335,11 @@ export function createScenery(scene, arena = ARENA) {
   const stageKey = createLayerTexture('stage', width, height, (context) =>
     stage(context, arena, hasBackdrop ? [] : torchPositions, hasBackdrop));
   scene.add.image(0, 0, stageKey).setOrigin(0).setScale(PIXEL).setDepth(-42);
+  if (scene.textures.exists('pilot-ground')) {
+    const ground = scene.add.image(width / 2, floor + 2, 'pilot-ground')
+      .setOrigin(0.5, 0).setDepth(-40);
+    ground.setScale(width / ground.width);
+  }
   const torchKey = createLayerTexture('torch', 52, 52, (context) => flame(context, 52, 52, hasBackdrop));
   const torches = torchPositions.map((x, index) => {
     const [ratioX, ratioY] = lanternPositions[index];

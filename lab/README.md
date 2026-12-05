@@ -18,9 +18,9 @@ Abra `http://localhost:3000/` no navegador do computador que executa o servidor.
 
 ### Android
 
-Na mesma rede Wi‑Fi do computador que executa `npm run preview`, abra no Chrome do Android o endereço **Network** mostrado pelo terminal, com a porta `3000`. Se o computador tiver mais de um endereço, escolha o IP da rede Wi‑Fi. Gire para paisagem e use os dois polegares. Se a rede isolar dispositivos, use outra rede privada para o teste.
+Para testar o piloto no Chrome do Android, abra o preview protegido da Vercel com a conta autorizada. Gire para paisagem e use os dois polegares. Os scripts de desenvolvimento e preview locais escutam apenas na máquina de compilação. Veja [o escopo do piloto](PILOTO.md).
 
-Também é possível copiar o HTML da build para o aparelho e tentar abri-lo no Chrome pelo gerenciador de arquivos. O suporte a arquivos HTML locais depende do Android e do aplicativo que os abre. A opção pela rede funciona com o navegador padrão.
+Também é possível copiar o HTML da build para o aparelho e tentar abri-lo no Chrome pelo gerenciador de arquivos. O suporte a arquivos HTML locais depende do Android e do aplicativo que os abre.
 
 ## Controles
 
@@ -43,7 +43,7 @@ O spike usa Phaser 3.90 para renderização, escalonamento e gerenciamento de ce
 
 Phaser atende a este recorte web e permite montar uma build portátil sem dependências em tempo de execução externas ao HTML. A decisão de motor da campanha permanece aberta até medir fluidez e toque em aparelhos físicos e comparar com a base recuperada. Consulte [os testes](TESTES.md) para reproduzir a validação.
 
-## Demonstração visual
+## Demonstração visual anterior
 
 O fundo do cemitério foi gerado para esta demonstração e exportado em WebP de 960 × 540. Piso, plataformas, iluminação, névoa e partículas têm camadas próprias. A versão visual mantém a simulação, o mapa de colisões e os tempos de combate do laboratório. Os marcadores de Caveirinha e arma são recursos de teste enquanto as referências aprovadas estiverem ausentes. A campanha e a aparição do Gato continuam fora do recorte jogável desta arena.
 

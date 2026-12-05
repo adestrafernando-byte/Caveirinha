@@ -1,9 +1,7 @@
 import Phaser from 'phaser';
 import { ARENA, ATTACKS, STEP_MS, createSimulation, step } from './simulation.mjs';
-import { createScenery } from './scenery.mjs';
+import { createScenery, preloadPilotScenery } from './scenery.mjs';
 import { createActorSprites, preloadActorSprites } from './actor-sprites.mjs';
-
-const cemeteryBackdrop = new URL('./assets/cemetery-backdrop.webp', import.meta.url).href;
 
 const PALETTE = {
   ink: 0x0c1017,
@@ -350,9 +348,22 @@ function floorSignals(paint, enemy, tick) {
   }
 }
 
+function guardSignal(paint, player) {
+  if (player.state !== 'guard') return;
+  const { x, y, facing, parryWindow } = player;
+  line(paint, parryWindow ? PALETTE.gold : PALETTE.mint, 1.6, [
+    x + facing * 15, y - 39, x + facing * 23, y - 33,
+    x + facing * 25, y - 24, x + facing * 20, y - 15,
+  ], parryWindow ? 0.82 : 0.56);
+}
+
 function impact(paint, effect) {
   const { type, x, y, age, duration, facing, weapon, attackId, id } = effect;
   const fade = 1 - age / duration;
+  if (type === 'range') {
+    line(paint, 0x86d3ee, 1, [x - facing * 9, y + 5, x, y, x - facing * 9, y - 5], fade * 0.64);
+    return;
+  }
   if (type === 'swing') {
     if (attackId === 'boss-fissure') return;
     const fromPlayer = id === 'player';
@@ -414,7 +425,7 @@ export class Arena extends Phaser.Scene {
   }
 
   preload() {
-    this.load.image('cemetery-backdrop', cemeteryBackdrop);
+    preloadPilotScenery(this);
     preloadActorSprites(this);
   }
 
@@ -431,6 +442,7 @@ export class Arena extends Phaser.Scene {
 
     this.scenery = createScenery(this, ARENA);
     this.actorSprites = createActorSprites(this);
+    this.resetCat();
     this.shadows = this.add.graphics();
     this.actors = new Map();
     this.playerPaint = this.add.graphics().setDepth(3);
@@ -468,10 +480,50 @@ export class Arena extends Phaser.Scene {
       for (const event of model.events) this.present(event);
       for (const effect of this.effects) effect.age++;
       this.effects = this.effects.filter((effect) => effect.age < effect.duration);
+      this.advanceCat();
       this.recordTrace();
     }
     this.renderArena();
     this.publishHud();
+  }
+
+  resetCat() {
+    const { player } = this.simulation;
+    this.catVisual = this.actorSprites.hasFamily('gato') ? {
+      id: 'cat', kind: 'gato', x: player.x - 45, y: player.y, facing: player.facing,
+      vx: 0, vy: 0, w: 15, h: 15, state: 'idle', stateTick: 0,
+      grounded: true, playerGround: player.y,
+    } : null;
+  }
+
+  advanceCat() {
+    const cat = this.catVisual;
+    if (!cat) return;
+    const { player } = this.simulation;
+    const target = Phaser.Math.Clamp(player.x - player.facing * 43, ARENA.left + cat.w, ARENA.right - cat.w);
+    const separation = target - cat.x;
+    cat.vx = Math.abs(separation) < 2 ? 0 : Phaser.Math.Clamp(separation * 0.14, -4.5, 4.5);
+    cat.x += cat.vx;
+    if (Math.abs(cat.vx) > 0.25) cat.facing = Math.sign(cat.vx);
+    if (player.grounded) cat.playerGround = player.y;
+    const sharedPlatform = ARENA.platforms.find(({ x, y, width }) =>
+      y === cat.playerGround && cat.x >= x && cat.x <= x + width);
+    const support = sharedPlatform?.y ?? ARENA.floor;
+    const wasGrounded = cat.grounded;
+    const previousY = cat.y;
+    if (cat.y > support && cat.grounded) cat.vy = -13;
+    cat.grounded = false;
+    cat.vy = Math.min(9.5, cat.vy + 0.58);
+    cat.y += cat.vy;
+    const landsOnPlatform = previousY <= support && cat.y >= support && cat.vy >= 0;
+    if (landsOnPlatform || cat.y >= ARENA.floor) {
+      cat.y = landsOnPlatform ? support : ARENA.floor;
+      cat.vy = 0;
+      cat.grounded = true;
+    }
+    const next = Math.abs(cat.vx) > 0.25 || !cat.grounded ? 'run' : 'idle';
+    cat.stateTick = wasGrounded === cat.grounded && cat.state === next ? cat.stateTick + 1 : 0;
+    cat.state = next;
   }
 
   recordTrace() {
@@ -490,6 +542,7 @@ export class Arena extends Phaser.Scene {
       this.statusUntil = 0;
       this.effects = [];
       this.trace = [];
+      this.resetCat();
       return;
     }
     if (EVENT_LABELS[event.type]) {
@@ -501,14 +554,18 @@ export class Arena extends Phaser.Scene {
       const floorCue = ['jump', 'land', 'dodge'].includes(event.type);
       if (this.effects.length >= 22) this.effects.shift();
       const offset = ['parry', 'guard'].includes(event.type) ? player.facing * 16 : 0;
+      const facing = event.facing ?? actor?.facing ?? player.facing;
+      const reach = event.type === 'swing' && actor?.attackBox && this.actorSprites.hasEmbeddedSwing(actor)
+        ? actor.attackBox : null;
       this.effects.push({
         ...event,
-        x: event.x + offset,
-        y: event.y - (floorCue ? 1 : (actor?.h ?? player.h) * 0.49),
-        facing: event.facing ?? actor?.facing ?? player.facing,
+        type: reach ? 'range' : event.type,
+        x: reach ? reach.x + (facing > 0 ? reach.width : 0) : event.x + offset,
+        y: reach ? reach.y + reach.height * 0.5 : event.y - (floorCue ? 1 : (actor?.h ?? player.h) * 0.49),
+        facing,
         weapon: event.id === 'player' ? player.weapon : undefined,
         age: 0,
-        duration: event.type === 'parry' ? 17 : event.type === 'swing' ? 8 : 12,
+        duration: reach ? 5 : event.type === 'parry' ? 17 : event.type === 'swing' ? 8 : 12,
       });
     }
     this.playCue(event);
@@ -549,7 +606,8 @@ export class Arena extends Phaser.Scene {
     this.scenery.update(this.visualTick, player.x);
 
     this.shadows.clear();
-    for (const entity of [player, ...enemies]) {
+    const actors = this.catVisual ? [player, ...enemies, this.catVisual] : [player, ...enemies];
+    for (const entity of actors) {
       if (entity.state === 'dead') continue;
       const shadowWidth = entity.w * (entity.grounded ? 1.35 : 0.8);
       this.shadows.fillStyle(PALETTE.ink, entity.grounded ? 0.76 : 0.28);
@@ -560,6 +618,7 @@ export class Arena extends Phaser.Scene {
     }
     for (const enemy of enemies) floorSignals(this.shadows, enemy, tick);
 
+    if (this.catVisual) this.actorSprites.render(this.catVisual, tick);
     const playerInAtlas = this.actorSprites.render(player, tick);
     this.playerPaint.clear().setVisible(!playerInAtlas)
       .setPosition(Math.round(player.x), Math.round(player.y)).setScale(player.facing, 0.72);
@@ -581,6 +640,7 @@ export class Arena extends Phaser.Scene {
     this.tracePaint.clear();
     if (!playerInAtlas) drawTrace(this.tracePaint, this.trace, this.visualTick);
     this.effectPaint.clear();
+    if (playerInAtlas) guardSignal(this.effectPaint, player);
     for (const effect of this.effects) impact(this.effectPaint, effect);
     this.renderDebug();
 
