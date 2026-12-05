@@ -457,7 +457,7 @@ export class Arena extends Phaser.Scene {
     this.geometry = { ...ARENA, platforms: room.platforms };
     this.simulation = createSimulation({
       arena: this.geometry, enemies: room.enemies, spawnX: this.entry.spawnX ?? this.world.spawnX,
-      player: { ...this.entry.player, canDoubleJump: this.world.flame }, campaign: true,
+      player: { ...this.entry.player, canDoubleJump: this.world.flame, canAirDodge: this.world.flame }, campaign: true,
       style: this.entry.style,
     });
     this.inputAdapter = this.registry.get('inputAdapter');
@@ -469,6 +469,10 @@ export class Arena extends Phaser.Scene {
     this.visualTick = 0;
     this.gaitTick = 0;
     this.cameraImpulse = 0;
+    this.finisherUntil = 0;
+    this.finishBars = [9, ARENA.height - 9].map((y) =>
+      this.add.rectangle(ARENA.width / 2, y, ARENA.width + 32, 18, 0x11101a, 0.92)
+        .setDepth(7).setVisible(false));
     this.landing = null;
     this.motionPreference = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
     this.statusText = '';
@@ -526,6 +530,7 @@ export class Arena extends Phaser.Scene {
       this.remainder -= STEP_MS;
       const change = stepWorld(this.world, model, input);
       model.player.canDoubleJump = this.world.flame;
+      model.player.canAirDodge = this.world.flame;
       if (change?.room) {
         const { hp, maxHp, weapon } = model.player;
         this.scene.restart({
@@ -630,6 +635,7 @@ export class Arena extends Phaser.Scene {
       this.effects = [];
       this.trace = [];
       this.cameraImpulse = 0;
+      this.finisherUntil = 0;
       this.landing = null;
       this.resetCat();
       return;
@@ -637,6 +643,10 @@ export class Arena extends Phaser.Scene {
     if (EVENT_LABELS[event.type]) {
       this.statusText = EVENT_LABELS[event.type];
       this.statusUntil = tick + 72;
+    }
+    if (event.type === 'finisher') {
+      this.finisherUntil = this.visualTick + 22;
+      this.cameraImpulse = Math.max(this.cameraImpulse, 0.023);
     }
     if (event.type === 'hit' && event.absorbed) {
       this.statusText = 'Armadura · use um golpe forte ou espere a abertura';
@@ -709,6 +719,10 @@ export class Arena extends Phaser.Scene {
   renderArena() {
     const { player, enemies, tick, outcome } = this.simulation;
     const reduced = this.registry.get('reducedMotion') ?? this.motionPreference?.matches;
+    const cinematic = !reduced && this.visualTick < this.finisherUntil;
+    for (const bar of this.finishBars) {
+      if (bar.visible !== cinematic) bar.setVisible(cinematic);
+    }
     const impulse = reduced || this.cameraImpulse < 0.0005 ? 0 : this.cameraImpulse;
     if (this.cameras.main.zoom !== 1 + impulse) this.cameras.main.setZoom(1 + impulse);
     this.scenery.update(reduced ? 0 : this.visualTick, reduced ? ARENA.width / 2 : player.x);

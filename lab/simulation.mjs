@@ -1,4 +1,6 @@
-// Deterministic 60 Hz arena prototype for design/caveirinha/COMBATE-E-MOVIMENTACAO.md.
+import { inputWindow, transferStrike } from './combat-routes.mjs'
+
+// Deterministic 60 Hz simulation independent of the renderer.
 export const STEP_MS = 1000 / 60
 export const DODGE_TICKS = 19
 
@@ -219,10 +221,11 @@ export function createSimulation(options = {}) {
       hp: limit(progress.hp ?? maxHp, 0, maxHp),
       weapon, previousWeapon: weapon, combo: 0, comboTicks: 0, parryWindow: 0,
       canDoubleJump: progress.canDoubleJump ?? true, finisherTarget: null,
+      canAirDodge: progress.canAirDodge ?? !campaign, airDodge: false, airDodgeUsed: false,
       chargeTicks: 0, chargeRatio: 0, charged: false, attackPower: 1,
       invulnerable: 0, dodgeDirection: 1, coyote: 0, jumps: 0, boostJump: false, jumpAge: 0,
-      attackHits: new Set(), attackLanded: false, launchedTarget: false, counterTicks: 0, swapFollowup: false,
-      queuedSwapStrike: false, forcedRecovery: false, airChainSwap: false, airFloatUsed: false, airFloat: 0,
+      attackHits: new Set(), attackLanded: false, launchedTarget: false, counterTicks: 0,
+      queuedSwapStrike: null, forcedRecovery: false, airChainSwap: false, airFloatUsed: false, airFloat: 0,
     },
     enemies: enemies.map((definition) => enemy(definition, arena.floor)),
     events: [],
@@ -313,9 +316,9 @@ function collectInput(sim, input) {
   const { player } = sim
   for (const action of bufferedActions) {
     if (edge(sim, input, action)) {
-      const move = (action === 'attack' || action === 'heavy') && player.state === 'attack'
-        ? ATTACKS[player.attackId] : null
-      const wait = move?.next ? move.startup + move.active + move.cancel[0] - 1 - player.stateTick : 0
+      const move = player.state === 'attack' ? ATTACKS[player.attackId] : null
+      const window = move && inputWindow(player.attackId, move, action)
+      const wait = window ? move.startup + move.active + window[0] - 1 - player.stateTick : 0
       sim.buffered[action] = {
         ticks: Math.max(MOTION.inputTicks, wait + 1),
         up: Boolean(input.up), down: Boolean(input.down),
@@ -367,7 +370,6 @@ function startAttack(player, id, power = 1) {
   player.launchedTarget = false
   player.forcedRecovery = false
   player.counterTicks = 0
-  player.swapFollowup = false
   if (!player.grounded && !player.airFloatUsed && ATTACKS[id].sustain) {
     player.airFloatUsed = true
     player.airFloat = 6
@@ -379,7 +381,7 @@ function basicAttack(player, command) {
   if (player.counterTicks > 0 && player.grounded) return player.weapon === 'foice' ? 'f-07' : 'd-05'
   if (player.weapon === 'daga') {
     if (!player.grounded) return command.down ? 'd-07' : 'd-03'
-    return player.swapFollowup ? 'd-04' : 'd-01'
+    return 'd-01'
   }
   if (!player.grounded) return command.down ? 'f-06' : 'f-05'
   return command.up ? 'f-04' : 'f-01'
@@ -458,16 +460,15 @@ function jump(sim, pursuit) {
   return true
 }
 
-function swap(sim, chain) {
+function swap(sim, strike) {
   const player = sim.player
   setState(player, 'swap')
   player.previousWeapon = player.weapon
   player.weapon = player.weapon === 'foice' ? 'daga' : 'foice'
-  player.swapFollowup = chain && player.weapon === 'daga'
-  player.queuedSwapStrike = chain
-  if (chain && !player.grounded) player.airChainSwap = true
-  if (!chain) player.counterTicks = 0
-  event(sim, 'swap', player, { weapon: player.weapon })
+  player.queuedSwapStrike = strike
+  if (strike && !player.grounded) player.airChainSwap = true
+  if (!strike) player.counterTicks = 0
+  event(sim, 'swap', player, { weapon: player.weapon, strike })
 }
 
 function updatePlayerState(sim, input, direction) {
@@ -482,15 +483,20 @@ function updatePlayerState(sim, input, direction) {
   if (player.state === 'charge' && tickCharge(sim, input)) return
   if (player.state === 'hurt' && player.stateTick >= MOTION.hurtDuration) releasePlayer(player)
   if (player.state === 'dodge' && (
-    player.stateTick >= DODGE_TICKS || (player.stateTick >= MOTION.dodgeExitTick
+    player.stateTick >= (player.airDodge ? 12 : DODGE_TICKS) || (player.stateTick >= MOTION.dodgeExitTick
       && (sim.buffered.jump || sim.buffered.attack || sim.buffered.heavy || sim.buffered.guard))
-  )) releasePlayer(player)
+  )) {
+    player.airDodge = false
+    releasePlayer(player)
+  }
   if (player.state === 'parry' && player.stateTick >= MOTION.parryDuration) releasePlayer(player)
-  if (player.state === 'swap' && player.stateTick >= MOTION.swapDuration) {
+  if (player.state === 'swap' && player.stateTick >= (player.queuedSwapStrike ? 4 : MOTION.swapDuration)) {
     releasePlayer(player)
     if (player.queuedSwapStrike) {
-      player.queuedSwapStrike = false
-      startAttack(player, basicAttack(player, {}))
+      const strike = player.queuedSwapStrike
+      player.queuedSwapStrike = null
+      const isAirStrike = strike === 'd-03' || strike === 'f-05'
+      startAttack(player, isAirStrike === !player.grounded ? strike : basicAttack(player, {}))
       return
     }
   }
@@ -502,17 +508,24 @@ function updatePlayerState(sim, input, direction) {
 
   const activeMove = player.state === 'attack' ? ATTACKS[player.attackId] : null
   const recovery = activeMove ? recoveryTick(player, activeMove) : 0
-  const confirmed = player.attackLanded
   const free = isFree(player)
   if (free && direction) player.facing = direction
 
-  if (sim.buffered.dodge && player.grounded
+  const airborneDodge = !player.grounded && player.canAirDodge && !player.airDodgeUsed
+  if (sim.buffered.dodge && (player.grounded || airborneDodge)
     && (free || player.state === 'guard' || inWindow(recovery, activeMove?.dodge))) {
     delete sim.buffered.dodge
-    onGroundAction(player, 'dodge')
+    if (airborneDodge) {
+      setState(player, 'dodge')
+      player.airDodge = true
+      player.airDodgeUsed = true
+      player.boostJump = false
+      player.airFloat = 0
+      player.vy = 0
+    } else onGroundAction(player, 'dodge')
     player.dodgeDirection = direction || player.facing
     player.facing = player.dodgeDirection
-    event(sim, 'dodge', player)
+    event(sim, 'dodge', player, { airborne: airborneDodge })
     return
   }
   if (sim.buffered.guard && isGroundFree(player)) {
@@ -520,11 +533,10 @@ function updatePlayerState(sim, input, direction) {
     onGroundAction(player, 'guard')
     return
   }
-  const chainSwap = confirmed && inWindow(recovery, [6, 9])
-    && (player.grounded || !player.airChainSwap)
+  const chainSwap = activeMove ? transferStrike(player, recovery) : null
   if (sim.buffered.swap && (free || chainSwap)) {
     delete sim.buffered.swap
-    swap(sim, !free)
+    swap(sim, chainSwap)
     return
   }
 
@@ -561,7 +573,8 @@ function movePlayer(sim, input, direction) {
   const grounded = player.grounded
   const move = player.state === 'attack' ? ATTACKS[player.attackId] : null
   if (player.state === 'dodge') {
-    const speed = player.stateTick <= 8 ? 7.8 : Math.max(1.2, 7.8 - (player.stateTick - 8) * 0.87)
+    const speed = player.airDodge ? 8.5 - player.stateTick * 0.45
+      : player.stateTick <= 8 ? 7.8 : Math.max(1.2, 7.8 - (player.stateTick - 8) * 0.87)
     player.vx = speed * player.dodgeDirection
   } else if (move?.advance && player.stateTick < move.startup + move.active && grounded
     && (!move.advanceOnContact || player.stateTick >= move.startup)) {
@@ -592,7 +605,8 @@ function movePlayer(sim, input, direction) {
   const freshGravity = player.vy < 0 ? MOTION.gravity : MOTION.fallGravity
   const gravity = player.airFloat > 0 ? freshGravity * 0.48 : freshGravity
   if (player.airFloat > 0) player.airFloat -= 1
-  player.vy = Math.min(player.vy + gravity, MOTION.maxFall)
+  if (player.state === 'dodge' && player.airDodge && player.stateTick < 6) player.vy = 0
+  else player.vy = Math.min(player.vy + gravity, MOTION.maxFall)
   const landingSpeed = player.vy
   moveActor(player, sim.arena)
   if (player.grounded) {
@@ -600,6 +614,7 @@ function movePlayer(sim, input, direction) {
     player.jumps = 0
     player.boostJump = false
     player.airChainSwap = false
+    player.airDodgeUsed = false
     player.airFloatUsed = false
     player.airFloat = 0
     if (!grounded) event(sim, 'land', player, { speed: landingSpeed, attackId: player.attackId })
@@ -762,7 +777,10 @@ function damageEnemy(sim, enemy, move) {
   if (!player.grounded || move.dive) awardStyle(sim, enemy, 'aerial', 5, true)
   if (player.charged) awardStyle(sim, enemy, 'charged', 7, true)
   if (move.counter) awardStyle(sim, enemy, 'counter', 7, true)
-  if (move.finisher) awardStyle(sim, enemy, 'finisher', 8, true)
+  if (move.finisher) {
+    awardStyle(sim, enemy, 'finisher', 8, true)
+    event(sim, 'finisher', enemy, { attackId: player.attackId })
+  }
   event(sim, 'hit', enemy, {
     attackId: player.attackId, damage, combo: player.combo, weight, charged: player.charged, absorbed,
     launched: Boolean(launched), reaction,
@@ -776,6 +794,7 @@ function damageEnemy(sim, enemy, move) {
     if (enemy.phase === 1 && enemy.hp * 2 <= enemy.maxHp) {
       enemy.phase = 2
       enemy.pattern = 0
+      enemy.guardEnabled = true
       event(sim, 'phase', enemy, { phase: 2 })
     }
     if ((move.counter || (player.charged && weight === 'heavy'))
@@ -855,10 +874,10 @@ function damagePlayer(sim, enemy, move) {
   player.hp = Math.max(0, player.hp - move.damage)
   player.attackHits.clear()
   player.counterTicks = 0
-  player.queuedSwapStrike = false
-  player.swapFollowup = false
+  player.queuedSwapStrike = null
   player.airFloat = 0
   player.boostJump = false
+  player.airDodge = false
   player.chargeTicks = 0
   player.chargeRatio = 0
   player.charged = false

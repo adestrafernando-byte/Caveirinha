@@ -35,6 +35,23 @@ function run() {
   return { world, storage, step, press, right, at, clear, simulation: () => sim };
 }
 
+test('postponing a passage leaves it available without recording a choice', () => {
+  const play = run();
+  play.press();
+  play.press();
+  play.press();
+  play.right();
+  play.clear();
+  play.at('passage');
+  assert.equal(worldHud(play.world).passageChoice, true);
+  play.step({ down: true });
+  assert.equal(worldHud(play.world).passageChoice, false);
+  assert.equal(play.world.guided.size, 0);
+  play.press();
+  play.press();
+  assert.equal(play.world.guided.size, 1);
+});
+
 test('travessia requires dialogue, flame, patio victory and guardian in order', () => {
   const r = run();
   assert.equal(r.right(), undefined);

@@ -10,6 +10,81 @@ function setDistantEnemies(sim) {
   for (const enemy of sim.enemies) enemy.x = ARENA.right - enemy.w;
 }
 
+test('an early swap input links on contact, but a whiff or closed guard does not', () => {
+  for (const [kind, x, expected] of [['quiumba', 160, 'd-04'], ['quiumba', 800, null], ['golem', 160, null]]) {
+    const sim = createSimulation({ enemies: [{ id: 'target', kind, x, width: 36, height: 44, hp: 100 }] });
+    step(sim, { attack: true });
+    step(sim, { swap: true });
+    const strikes = [];
+    for (let i = 0; i < 30; i++) {
+      step(sim);
+      strikes.push(...sim.events.filter(event => event.type === 'swap').map(event => event.strike));
+    }
+    assert.deepEqual(strikes, expected ? [expected] : []);
+    assert.equal(sim.player.weapon, expected ? 'daga' : 'foice');
+  }
+});
+
+test('air dodge requires the ability and refreshes only after landing', () => {
+  const sim = createSimulation({ campaign: true });
+  setDistantEnemies(sim);
+  advance(sim, 8, { jump: true });
+  step(sim, { jump: true, dodge: true });
+  assert.equal(sim.player.airDodge, false);
+  advance(sim, 8, { jump: true });
+  sim.player.canAirDodge = true;
+  step(sim, { right: true, dodge: true });
+  assert.equal(sim.player.airDodge, true);
+  assert.ok(sim.player.vx > 8);
+  advance(sim, 12);
+  step(sim, { dodge: true });
+  assert.equal(sim.player.airDodge, false);
+  advance(sim, 60);
+  step(sim, { jump: true });
+  step(sim, { dodge: true });
+  assert.equal(sim.player.airDodge, true);
+});
+
+test('an aerial transfer connects into the other air strike and spends the air link', () => {
+  const sim = createSimulation({
+    spawnY: 185,
+    enemies: [{ id: 'air-target', kind: 'sombra', x: 161, y: 185, width: 32, height: 46, hp: 100 }],
+  });
+  sim.enemies[0].cooldown = 100;
+  step(sim);
+  step(sim, { attack: true });
+  step(sim, { swap: true });
+  const seen = new Set();
+  let usedAirLink = false;
+  for (let i = 0; i < 32; i++) {
+    step(sim);
+    if (sim.player.attackId) seen.add(sim.player.attackId);
+    if (sim.player.attackId === 'd-03' && sim.player.airChainSwap) usedAirLink = true;
+  }
+  assert.ok(seen.has('f-05'));
+  assert.ok(seen.has('d-03'));
+  assert.equal(sim.player.weapon, 'daga');
+  assert.ok(usedAirLink);
+});
+
+test('the Guardian braces at half health and a heavy opens his second phase', () => {
+  const sim = createSimulation({
+    enemies: [{ id: 'boss', kind: 'guardiao', x: 164, width: 52, height: 76, hp: 20 }],
+  });
+  const boss = sim.enemies[0];
+  boss.cooldown = 120;
+  step(sim, { attack: true });
+  advance(sim, 25);
+  assert.equal(boss.phase, 2);
+  assert.equal(boss.hp, 8);
+  step(sim, { attack: true });
+  advance(sim, 27);
+  assert.equal(boss.hp, 8);
+  step(sim, { heavy: true });
+  advance(sim, ATTACKS['f-08'].startup + 1);
+  assert.equal(boss.hp, 0);
+});
+
 test('direction changes facing and sustained movement respects the walls', () => {
   const sim = createSimulation();
   const { player } = sim;

@@ -22,6 +22,7 @@ const hud = {
   dialogue: document.querySelector('#dialogue'),
   speaker: document.querySelector('#speaker'),
   line: document.querySelector('#line'),
+  passageChoice: document.querySelector('#passage-choice'),
 };
 
 function showLife(text, bar, value, maximum) {
@@ -59,6 +60,7 @@ function showHud({ weapon, hp, maxHp, enemyKind, enemyName: label, enemyHp, enem
     const objective = journey.notice || (journey.prompt ? `E / Usar · ${journey.prompt}` : journey.objective);
     if (hud.objective.textContent !== objective) hud.objective.textContent = objective;
     hud.dialogue.hidden = !journey.dialogue;
+    hud.passageChoice.hidden = !journey.passageChoice;
     if (journey.dialogue) {
       hud.speaker.textContent = journey.dialogue.speaker;
       hud.line.textContent = journey.dialogue.text;

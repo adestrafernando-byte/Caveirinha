@@ -276,12 +276,18 @@ export function stepWorld(world, sim, input = {}) {
   world.now += 1;
   const pressInteract = input.pressed?.interact || (input.interact && !world.interactHeld);
   const pressReset = input.pressed?.reset || (input.reset && !world.resetHeld);
+  const pressDown = input.pressed?.down || (input.down && !world.downHeld);
   world.interactHeld = !!input.interact;
   world.resetHeld = !!input.reset;
+  world.downHeld = !!input.down;
   if (pressReset) return respawn(world);
 
   if (world.dialogue) {
-    if (pressInteract) advanceDialogue(world);
+    if (pressDown && Object.hasOwn(PASSAGES, world.dialogueScene)) {
+      world.dialogue = null;
+      world.dialogueScene = null;
+      notice(world, 'Você pode voltar por esta presença.');
+    } else if (pressInteract) advanceDialogue(world);
     return;
   }
   const room = ROOMS[world.roomId];
@@ -332,6 +338,7 @@ export function worldHud(world) {
   return {
     roomId: world.roomId, roomName: ROOMS[world.roomId].name, objective, prompt,
     dialogue: world.dialogue, completed: world.completed,
+    passageChoice: Boolean(world.dialogue && Object.hasOwn(PASSAGES, world.dialogueScene)),
     canInteract: !!prompt && (target?.id !== 'grade-cruzeiro' || world.shortcut),
     notice: world.now < world.noticeUntil ? world.notice : '',
     flames: Number(world.flame), secrets: world.secrets.size, secretTotal: Object.keys(SECRET_NAMES).length,
