@@ -19,7 +19,7 @@ Fernando Blue Wolf responde pela direção criativa. Este plano distingue **conf
 
 **Critério de duração.** Testar a primeira sessão com pelo menos cinco pessoas sem conhecimento do mapa, em teclado e toque. Medir tempo ativo do primeiro texto ao fim da entrega, por sala e por tentativa, com pausa e reinício registrados à parte. A primeira passagem mediana deve ficar entre 20 e 30 minutos. Registrar separadamente a rota crítica limpa e a corrida automatizada por comandos. Se a fase ficar curta, ampliar decisões de combate, ramais e leitura ambiental já previstos. Se exceder o alvo, remover retornos repetidos e reposicionar pistas. A build de laboratório comprova funções e ainda precisa de conteúdo, calibração e medição para sustentar a meta.
 
-## Seis equipamentos e estilos
+## Arsenal e estilos
 
 **Confirmado na missão:** foice, daga, corrente, punhos e garras, mais a foice espectral na transformação alada. Funções, valores, progressão e composição dos combos abaixo são propostas. O desenho da foice original e os visuais dos protagonistas guiam as animações. Conferir disponibilidade de cada técnica com a matriz de combate e com a build antes de apresentar um teste ao jogador. [Combate e movimentação](COMBATE-E-MOVIMENTACAO.md) · [Arte e áudio](ARTE-E-AUDIO.md)
 
@@ -31,6 +31,12 @@ Fernando Blue Wolf responde pela direção criativa. Este plano distingue **conf
 | Punhos | Alcance mínimo e dano de postura próximo. Entrada exige encurtar distância. | Direto → gancho lançador → soco aéreo. Guarda compacta → contra curto. | Descoberta em encontro de proximidade. Evoluir recuperação e precisão, sem multiplicador obrigatório. |
 | Garras | Cortes próximos, rápidos e diagonais. Perigo ao errar porque exige cruzar a distância. | Rasgo ascendente → corte cruzado ou salto → rasgo aéreo → mergulho. Diferenciar a mão aberta dos punhos. | Liberar quando uma situação de alcance curto justificar a escolha. Revelar pistas ou marcas apenas com leitura ambiental própria. |
 | Foice espectral | Maior potência da família de foices e alcance ampliado durante transformação alada temporária. Gasta recurso e encerra com recuperação identificável. | Abrir asas → corte de solo → salto/impulso → arco aéreo → mergulho → recolher. Planeio temporário em vãos de teste, com alternativa de retorno. | Apresentar depois da escolta como ensaio controlado. Desbloqueio permanente depende do arco da campanha e do balanceamento. |
+
+| Língua-chicote infernal | Ponta irregular, alcance variável e recuperação exposta ao errar. | Estalo → puxão leve → foice ou daga. No ar, mantém o jogador em movimento; na exploração, aciona pontos orgânicos sinalizados. | Permanente após a finalização exclusiva do demônio da língua. |
+| Bafo de Dendê | Cone curto de pressão espiritual. Usa recurso próprio e perde eficácia contra alvos dispersos. | Carga breve → expulsão → avanço. Dissipa névoa ou revela inscrições sensíveis ao calor. | Ensinar após um encontro de transformação espiritual, com área segura e reserva gratuita para praticar. |
+| Asas esqueléticas | Impulso ascendente, planeio e freio de queda, integrados à forma espectral. | Impulso → arco aéreo → pouso; abre vãos e poços verticais com retorno. | Ensaio na Passarela da Névoa e posterior domínio da transformação. |
+
+**Língua do demônio.** Encontro proposto para as Galerias. O demônio usa a língua como arma e denuncia o ataque longo ao apoiar o peso para trás. Esquivar, defender no tempo certo ou explorar a recuperação expõe a base da língua. Após derrotá-lo, Caveirinha arranca a língua em uma finalização exclusiva e a consagra como equipamento permanente. Gravar arma e conclusão juntas antes de abrir a saída. Ensaiar após recarga e interrupção de cena. Priorizar silhueta, gesto e reação para comunicar a conquista.
 
 **Montaria guerreira do Gato.** Sistema associado ao companheiro. Propor corredor de treino com bolsões para montar e desmontar, corrida em direção comprometida, salto, corte conjunto e reação a dano. O Gato mantém percepção e orientação fora da forma guerreira. Inspecionar compatibilidade das cápsulas de colisão em entradas, desníveis e transições. Não converter o Gato em equipamento selecionável.
 
@@ -57,13 +63,24 @@ Planejamento preliminar em sete blocos. Contagem de tempo para primeira descober
 | --- | ---: | --- |
 | 1 · Cemitério da Travessia | 20–30 min | Entregar a garota. Aprender foice/daga, percepção, salto duplo, checkpoints e Guardião. |
 | 2 · Arredores de Joana | 35–45 min | Joana participa da leitura inicial da maldição. Voltar por um percurso curto e escolher duas pistas em ordem flexível. Treinar punhos. |
-| 3 · Galerias das Grades | 45–55 min | Obter corrente, aprender a controlar distância e abrir ganchos de retorno. Sentinela das Travas muda de pista. |
+| 3 · Galerias das Grades | 45–55 min | Derrotar o demônio e obter a língua-chicote. Aprender a controlar distância e abrir ganchos de retorno. |
 | 4 · Corredor da Montaria | 35–45 min | Transformação guerreira do Gato, rota de galope e retorno a pé. Introduzir garras como resposta a encontros que fecham distância. |
 | 5 · Passarela da Névoa | 45–55 min | Ensaio da forma alada, planeio controlado e recuperações. Vigia do Desnível testa intervalo entre ameaças no piso e no ar. |
-| 6 · Rastro da maldição | 55–70 min | Juntar pistas e reencontrar áreas por dois caminhos inéditos. Integrar montaria, corrente, percepção e forma, com leitura alternativa em pontos críticos. |
+| 6 · Rastro da maldição | 55–70 min | Desbloquear o Bafo de Dendê, juntar pistas e reencontrar áreas por dois caminhos inéditos. Integrar montaria, corrente, percepção e forma, com leitura alternativa em pontos críticos. |
 | 7 · Desfecho de Joana | 45–60 min | Resolver a presença da maldição com a participação de Joana. Fechar o arco por uma ação de Caveirinha ligada ao que aprendeu na escolta. |
 | Retornos opcionais e pausa de descoberta | 25–55 min | Memórias, presenças encaminháveis, rotas alternativas e recontextualização de áreas. |
 | **Faixa de planejamento** | **305–415 min** | Aproximadamente **5 h 05 a 6 h 55**. Reestimar depois do Cemitério completo e de uma segunda área medida. |
+
+## Voz e consequências
+
+| Tema | Cena e desfecho propostos |
+| --- | --- |
+| Morte e consciência | No Portão, a garota pergunta se vai desaparecer. Caveirinha responde: “A morte muda o endereço. Se eu soubesse explicar o resto, cobrava aluguel.” A despedida encerra a escolta. |
+| Infernos e obsessão | O demônio das Galerias coleciona nomes alheios para fugir do próprio. Caveirinha devolve os nomes às memórias dos jazigos após o confronto. |
+| Liberdade e responsabilidade | Joana distingue promessa de dívida. A escolha de encaminhar uma presença permite ouvir o que ela pede e voltar mais tarde. |
+| Transformação e sombra | Um espírito da Passarela reconhece seu medo e abandona a função de vigia. No desfecho, Caveirinha encara a própria tendência de resolver tudo com a foice. |
+
+Os retornos após o final incluem presenças antes inacessíveis, diálogos de consequência e desafios opcionais com o arsenal completo.
 
 ## Sequência de produção e aceite
 
