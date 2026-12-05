@@ -10,6 +10,7 @@ const bindings = {
 };
 
 const horizontal = new Set(['left', 'right']);
+const vertical = new Set(['up', 'down']);
 
 export function createInput(root) {
   const keys = new Set();
@@ -18,15 +19,20 @@ export function createInput(root) {
   const actions = [...new Set(Object.values(bindings))];
   const buttons = [...root.querySelectorAll('[data-action]')];
   const direction = root.querySelector('.direction');
+  const heldActions = new Set();
 
   function held(action) {
-    return [...keys].some(code => bindings[code] === action)
-      || [...pointers.values()].some(pointer => pointer.action === action);
+    return heldActions.has(action);
   }
 
   function updateButtons() {
+    const previous = new Set(heldActions);
+    heldActions.clear();
+    for (const code of keys) heldActions.add(bindings[code]);
+    for (const { action } of pointers.values()) if (action) heldActions.add(action);
     for (const button of buttons) {
-      button.classList.toggle('held', held(button.dataset.action));
+      const action = button.dataset.action;
+      if (previous.has(action) !== held(action)) button.classList.toggle('held', held(action));
     }
   }
 
@@ -45,21 +51,21 @@ export function createInput(root) {
     const pointer = pointers.get(event.pointerId);
     if (!pointer) return;
     pointers.delete(event.pointerId);
-    if (event.type !== 'pointerup' && !held(pointer.action)) taps.delete(pointer.action);
     updateButtons();
+    if (event.type !== 'pointerup' && !held(pointer.action)) taps.delete(pointer.action);
   }
 
   function movePointer(event) {
     const pointer = pointers.get(event.pointerId);
     if (!pointer?.slides) return;
     const target = document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-action]');
-    const overDirection = target?.parentElement === direction && horizontal.has(target.dataset.action);
+    const overDirection = target?.parentElement === direction && pointer.slides.has(target.dataset.action);
     const next = overDirection ? target.dataset.action : null;
     if (pointer.action === next) return;
     const previous = pointer.action;
     pointer.action = next;
-    if (!held(previous)) taps.delete(previous);
     updateButtons();
+    if (!held(previous)) taps.delete(previous);
   }
 
   window.addEventListener('keydown', event => {
@@ -94,7 +100,8 @@ export function createInput(root) {
       if (event.button !== 0 && event.pointerType === 'mouse') return;
       event.preventDefault();
       if (!held(action)) taps.add(action);
-      pointers.set(event.pointerId, { owner: button, action, slides: button.parentElement === direction && horizontal.has(action) });
+      const axis = horizontal.has(action) ? horizontal : vertical.has(action) ? vertical : null;
+      pointers.set(event.pointerId, { owner: button, action, slides: button.parentElement === direction ? axis : null });
       button.setPointerCapture(event.pointerId);
       updateButtons();
     });

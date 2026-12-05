@@ -1,0 +1,49 @@
+{
+  "caveirinha": {
+    "pivot": [
+      0.5,
+      0.8125
+    ],
+    "scale": 1,
+    "clips": {
+      "f-06": {
+        "frames": [
+          "cav-v4-dive-00",
+          "cav-v4-dive-01",
+          "cav-v4-dive-02",
+          "cav-v4-dive-03",
+          "cav-v4-dive-04",
+          "cav-v4-dive-05"
+        ],
+        "ticks": [
+          4,
+          5,
+          16,
+          5,
+          5,
+          6
+        ],
+        "includesSwing": true
+      },
+      "f-10": {
+        "frames": [
+          "cav-v4-finisher-00",
+          "cav-v4-finisher-01",
+          "cav-v4-finisher-02",
+          "cav-v4-finisher-03",
+          "cav-v4-finisher-04",
+          "cav-v4-finisher-05"
+        ],
+        "ticks": [
+          4,
+          4,
+          3,
+          5,
+          5,
+          5
+        ],
+        "includesSwing": true
+      }
+    }
+  }
+}

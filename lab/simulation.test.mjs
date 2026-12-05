@@ -156,6 +156,9 @@ test('a roll evades one overlapping eligible swing and can exit early to a buffe
   step(sim);
   step(sim);
   assert.ok(sim.events.some(event => event.type === 'evade'));
+  assert.ok(sim.events.some(event => event.type === 'perfect-dodge'));
+  assert.equal(sim.style.techniques, 1);
+  advance(sim, sim.hitstop);
   advance(sim, DODGE_TICKS - 7);
   step(sim, { jump: true });
   assert.equal(player.state, 'jump');
@@ -319,27 +322,82 @@ test('Sombra attacks sooner and Golem telegraphs a heavier unblockable strike', 
   assert.equal(golem.state, 'telegraph');
 });
 
-test('a braced Golem absorbs light damage while heavy damage passes', () => {
+test('Golem guard stops lights completely until a heavy opens a temporary punish window', () => {
   const create = () => createSimulation({
     enemies: [{ id: 'vigia', kind: 'golem', x: 163, width: 54, height: 77, hp: 100 }],
   });
   const light = create();
-  const contact = [];
   step(light, { attack: true });
-  for (let tick = 0; tick < 14; tick++) {
-    step(light);
-    contact.push(...light.events.filter(event => event.type === 'hit'));
-  }
-  assert.equal(contact[0]?.absorbed, true);
-  assert.equal(contact[0].damage, Math.round(ATTACKS['f-01'].damage * 0.45));
+  advance(light, ATTACKS['f-01'].startup);
+  assert.ok(light.events.some(event => event.type === 'guard-clash'));
+  assert.equal(light.enemies[0].hp, 100);
+  assert.equal(light.player.combo, 0);
+  assert.equal(light.style.score, 0);
+
   const heavy = create();
   step(heavy, { heavy: true });
-  for (let tick = 0; tick < 24; tick++) {
-    step(heavy);
-    contact.push(...heavy.events.filter(event => event.type === 'hit'));
+  const move = ATTACKS['f-08'];
+  advance(heavy, move.startup + 1);
+  assert.ok(heavy.events.some(event => event.type === 'guard-break' && event.source === 'heavy'));
+  const golem = heavy.enemies[0];
+  assert.equal(golem.guardOpenTicks, 54);
+  assert.equal(golem.hp, 100 - move.damage);
+  advance(heavy, heavy.hitstop + move.active + move.recovery);
+  golem.x = heavy.player.x + 35;
+  golem.cooldown = 100;
+  step(heavy, { attack: true });
+  advance(heavy, ATTACKS['f-01'].startup);
+  assert.equal(golem.hp, 100 - move.damage - ATTACKS['f-01'].damage);
+  advance(heavy, heavy.hitstop + golem.guardOpenTicks);
+  assert.equal(golem.guardOpenTicks, 0);
+});
+
+test('a perfect block of Golem check opens guard without waiting for a charged hit', () => {
+  const sim = createSimulation({
+    enemies: [{ id: 'vigia', kind: 'golem', x: 166, width: 54, height: 77, hp: 60 }],
+  });
+  advance(sim, 2, { guard: true });
+  Object.assign(sim.enemies[0], { state: 'telegraph', stateTick: 28, attackId: 'golem-check', facing: -1 });
+  step(sim, { guard: true });
+  assert.ok(sim.events.some(event => event.type === 'parry'));
+  assert.ok(sim.events.some(event => event.type === 'guard-break' && event.source === 'parry'));
+  assert.equal(sim.enemies[0].guardOpenTicks, 78);
+  assert.equal(sim.player.hp, sim.player.maxHp);
+});
+
+test('a later protected roll evades without awarding perfect-dodge technique', () => {
+  const sim = createSimulation();
+  const { player, enemies: [enemy] } = sim;
+  Object.assign(enemy, { x: player.x + 59, attackId: 'q-lunge', state: 'telegraph', stateTick: 20, facing: -1 });
+  step(sim, { dodge: true });
+  advance(sim, 5);
+  assert.ok(sim.events.some(event => event.type === 'evade' && !event.perfect));
+  assert.equal(sim.style.techniques, 0);
+  assert.equal(player.hp, player.maxHp);
+});
+
+test('classification rewards different attacks and techniques once per target rather than spam', () => {
+  const sim = createSimulation({
+    campaign: true,
+    enemies: [{ id: 'treino', kind: 'guardiao', x: 166, width: 40, height: 77, hp: 500 }],
+  });
+  sim.enemies[0].cooldown = 300;
+  for (let index = 0; index < 4; index++) {
+    step(sim, { attack: true });
+    advance(sim, 25);
   }
-  assert.equal(contact[1]?.absorbed, false);
-  assert.equal(contact[1].damage, ATTACKS['f-08'].damage);
+  assert.equal(sim.style.score, 4);
+  assert.equal(sim.style.variety, 1);
+  assert.equal(sim.style.rank, 'D');
+  advance(sim, WEAPONS.foice.chargeMax + 1, { heavy: true });
+  advance(sim, 28);
+  assert.equal(sim.style.variety, 2);
+  assert.equal(sim.style.techniques, 1);
+  assert.equal(sim.style.rank, 'C');
+  const next = createSimulation({ style: sim.style, campaign: true, enemies: [] });
+  assert.equal(next.style.bestRank, 'C');
+  assert.equal(next.style.score, sim.style.score);
+  assert.notEqual(next.style.rewards, sim.style.rewards);
 });
 
 test('down plus heavy targets a nearby staggered minor foe for a single finisher', () => {

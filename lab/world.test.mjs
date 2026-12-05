@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ARENA, createSimulation } from './simulation.mjs';
-import { createWorld, ROOMS, stepWorld, worldHud, worldRoom } from './world.mjs';
+import { createWorld, ROOMS, stepWorld, worldHud, worldMarkers, worldRoom } from './world.mjs';
 
 function run() {
   const values = new Map();
@@ -26,7 +26,7 @@ function run() {
     return step({ right: true });
   };
   const at = (type) => {
-    const item = ROOMS[world.roomId].markers.find(marker => marker.type === type);
+    const item = worldMarkers(world).find(marker => marker.type === type);
     sim.player.x = item.x;
     sim.player.y = item.y;
     return press();
@@ -77,4 +77,34 @@ test('secrets are single-use and checkpoint respawn restores the correct room', 
   assert.equal(result.spawnX, 400);
   assert.equal(result.heal, true);
   assert.equal(r.world.secrets.size, 1);
+});
+
+test('optional listening and guidance persist independently from the delivery', () => {
+  const r = run();
+  r.press(); r.press(); r.press();
+  r.right();
+  assert.equal(worldMarkers(r.world).some(marker => marker.type === 'passage'), false);
+  r.at('memory');
+  assert.equal(worldHud(r.world).dialogue.speaker, 'Caveirinha');
+  r.press();
+  assert.equal(worldHud(r.world).listened, 1);
+  assert.equal(worldHud(r.world).guided, 0);
+  r.clear();
+  const presence = worldMarkers(r.world).find(marker => marker.type === 'passage');
+  assert.equal(presence.id, ROOMS.alameda.enemies[0].id);
+
+  r.at('passage');
+  assert.equal(worldHud(r.world).dialogue.speaker, 'Caveirinha');
+  assert.equal(worldHud(r.world).guided, 0);
+  r.press();
+  assert.equal(worldHud(r.world).guided, 1);
+  assert.equal(worldHud(r.world).completed, false);
+  assert.equal(worldMarkers(r.world).find(marker => marker.id === presence.id).state, 'collected');
+  r.at('passage');
+  assert.equal(worldHud(r.world).dialogue, null);
+
+  const restored = createWorld(r.storage);
+  assert.equal(worldHud(restored).guided, 1);
+  assert.equal(worldHud(restored).listened, 1);
+  assert.equal(worldHud(restored).completed, false);
 });

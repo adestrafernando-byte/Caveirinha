@@ -1,0 +1,253 @@
+{
+  "frames": {
+    "cav-v4-dive-00": {
+      "frame": {
+        "x": 2,
+        "y": 2,
+        "w": 112,
+        "h": 96
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 112,
+        "h": 96
+      },
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 112,
+        "h": 96
+      }
+    },
+    "cav-v4-dive-01": {
+      "frame": {
+        "x": 116,
+        "y": 2,
+        "w": 112,
+        "h": 96
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 112,
+        "h": 96
+      },
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 112,
+        "h": 96
+      }
+    },
+    "cav-v4-dive-02": {
+      "frame": {
+        "x": 230,
+        "y": 2,
+        "w": 112,
+        "h": 96
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 112,
+        "h": 96
+      },
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 112,
+        "h": 96
+      }
+    },
+    "cav-v4-dive-03": {
+      "frame": {
+        "x": 344,
+        "y": 2,
+        "w": 112,
+        "h": 96
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 112,
+        "h": 96
+      },
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 112,
+        "h": 96
+      }
+    },
+    "cav-v4-dive-04": {
+      "frame": {
+        "x": 458,
+        "y": 2,
+        "w": 112,
+        "h": 96
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 112,
+        "h": 96
+      },
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 112,
+        "h": 96
+      }
+    },
+    "cav-v4-dive-05": {
+      "frame": {
+        "x": 572,
+        "y": 2,
+        "w": 112,
+        "h": 96
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 112,
+        "h": 96
+      },
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 112,
+        "h": 96
+      }
+    },
+    "cav-v4-finisher-00": {
+      "frame": {
+        "x": 2,
+        "y": 100,
+        "w": 112,
+        "h": 96
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 112,
+        "h": 96
+      },
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 112,
+        "h": 96
+      }
+    },
+    "cav-v4-finisher-01": {
+      "frame": {
+        "x": 116,
+        "y": 100,
+        "w": 112,
+        "h": 96
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 112,
+        "h": 96
+      },
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 112,
+        "h": 96
+      }
+    },
+    "cav-v4-finisher-02": {
+      "frame": {
+        "x": 230,
+        "y": 100,
+        "w": 112,
+        "h": 96
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 112,
+        "h": 96
+      },
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 112,
+        "h": 96
+      }
+    },
+    "cav-v4-finisher-03": {
+      "frame": {
+        "x": 344,
+        "y": 100,
+        "w": 112,
+        "h": 96
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 112,
+        "h": 96
+      },
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 112,
+        "h": 96
+      }
+    },
+    "cav-v4-finisher-04": {
+      "frame": {
+        "x": 458,
+        "y": 100,
+        "w": 112,
+        "h": 96
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 112,
+        "h": 96
+      },
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 112,
+        "h": 96
+      }
+    },
+    "cav-v4-finisher-05": {
+      "frame": {
+        "x": 572,
+        "y": 100,
+        "w": 112,
+        "h": 96
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 112,
+        "h": 96
+      },
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 112,
+        "h": 96
+      }
+    }
+  },
+  "meta": {
+    "image": "v4-scythe.webp",
+    "format": "RGBA8888",
+    "size": {
+      "w": 686,
+      "h": 198
+    },
+    "scale": 1
+  }
+}

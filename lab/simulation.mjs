@@ -114,6 +114,7 @@ const MOTION = {
   dodgeExitTick: 15,
   dodgeFirstProtectedTick: 2,
   dodgeLastProtectedTick: 10,
+  dodgeLastPerfectTick: 4,
   hurtDuration: 18,
   hurtProtection: 25,
   parryDuration: 8,
@@ -131,6 +132,7 @@ const ENEMY_MOVES = {
     warning: 42, active: 7, recovery: 34, reach: 82, top: -24, bottom: 6,
     damage: 20, speed: 0, unblockable: true,
   },
+  'golem-check': { warning: 29, active: 6, recovery: 28, reach: 88, top: -58, bottom: 1, damage: 14, speed: 2.6 },
   'boss-sweep': { warning: 34, active: 6, recovery: 32, reach: 112, top: -58, bottom: 4, damage: 19, speed: 1.2 },
   'boss-charge': { warning: 31, active: 11, recovery: 30, reach: 80, top: -74, bottom: 1, damage: 22, speed: 7 },
   'boss-fissure': {
@@ -152,10 +154,11 @@ function actor(x, y, w, h, hp, facing) {
   }
 }
 
-function enemy({ id, kind, x, y, width, height, hp, facing }, floor) {
+function enemy({ id, kind, x, y, width, height, hp, facing, guardEnabled = kind === 'golem' }, floor) {
   return {
     ...actor(x, y ?? floor, width, height, hp, facing ?? -1),
     id, kind, cooldown: 0, pattern: 0, phase: 1,
+    guardEnabled, guardOpenTicks: 0,
     hitPlayer: false, unblockable: false, sustainCount: 0, hurtTicks: 9,
   }
 }
@@ -165,16 +168,51 @@ const defaultEnemies = [
   { id: 'guardiao-1', kind: 'guardiao', x: 759, width: 52, height: 76, hp: 86 },
 ]
 
+const gradeScale = [
+  ['D', 0, 0, 0], ['C', 12, 1, 0], ['B', 30, 3, 1], ['A', 55, 5, 2], ['S', 90, 7, 3],
+]
+
+function combatStyle(previous) {
+  return {
+    score: previous?.score ?? 0, rank: previous?.rank ?? 'D', bestRank: previous?.bestRank ?? 'D',
+    variety: previous?.variety ?? 0, techniques: previous?.techniques ?? 0,
+    moves: [...(previous?.moves ?? [])], methods: [...(previous?.methods ?? [])],
+    rewards: [...(previous?.rewards ?? [])],
+  }
+}
+
+function setStyleScore(sim, amount) {
+  const { style } = sim
+  style.score = limit(style.score + amount, 0, 120)
+  const index = gradeScale.findLastIndex(([, score, variety, techniques]) =>
+    style.score >= score && style.variety >= variety && style.techniques >= techniques)
+  style.rank = gradeScale[index][0]
+  const best = gradeScale.findIndex(([rank]) => rank === style.bestRank)
+  if (index > best) style.bestRank = style.rank
+}
+
+function awardStyle(sim, enemy, name, points, method = false, variation = '') {
+  const { style } = sim
+  const entry = JSON.stringify([enemy.id, name, variation])
+  if (style.rewards.includes(entry)) return
+  style.rewards.push(entry)
+  const acts = method ? style.methods : style.moves
+  if (!acts.includes(name)) acts.push(name)
+  style.variety = style.moves.length
+  style.techniques = style.methods.length
+  setStyleScore(sim, points)
+}
+
 export function createSimulation(options = {}) {
   const {
     arena: geometry = ARENA, spawnX = 128, spawnY,
-    enemies = defaultEnemies, player: progress = {}, campaign = false,
+    enemies = defaultEnemies, player: progress = {}, campaign = false, style,
   } = options
   const arena = { ...ARENA, ...geometry }
   const maxHp = progress.maxHp ?? 100
   const weapon = Object.hasOwn(WEAPONS, progress.weapon) ? progress.weapon : 'foice'
   return {
-    arena, campaign, cleared: false, options,
+    arena, campaign, cleared: false, options, style: combatStyle(style),
     tick: 0,
     player: {
       ...actor(spawnX, spawnY ?? arena.floor, 30, 54, maxHp, progress.facing ?? 1),
@@ -183,7 +221,7 @@ export function createSimulation(options = {}) {
       canDoubleJump: progress.canDoubleJump ?? true, finisherTarget: null,
       chargeTicks: 0, chargeRatio: 0, charged: false, attackPower: 1,
       invulnerable: 0, dodgeDirection: 1, coyote: 0, jumps: 0, boostJump: false, jumpAge: 0,
-      attackHits: new Set(), launchedTarget: false, counterTicks: 0, swapFollowup: false,
+      attackHits: new Set(), attackLanded: false, launchedTarget: false, counterTicks: 0, swapFollowup: false,
       queuedSwapStrike: false, forcedRecovery: false, airChainSwap: false, airFloatUsed: false, airFloat: 0,
     },
     enemies: enemies.map((definition) => enemy(definition, arena.floor)),
@@ -325,6 +363,7 @@ function startAttack(player, id, power = 1) {
   player.chargeTicks = 0
   player.chargeRatio = 0
   player.attackHits = new Set()
+  player.attackLanded = false
   player.launchedTarget = false
   player.forcedRecovery = false
   player.counterTicks = 0
@@ -463,7 +502,7 @@ function updatePlayerState(sim, input, direction) {
 
   const activeMove = player.state === 'attack' ? ATTACKS[player.attackId] : null
   const recovery = activeMove ? recoveryTick(player, activeMove) : 0
-  const confirmed = player.attackHits.size > 0
+  const confirmed = player.attackLanded
   const free = isFree(player)
   if (free && direction) player.facing = direction
 
@@ -582,7 +621,7 @@ function movePlayer(sim, input, direction) {
 function enemyMove(enemy) {
   if (enemy.kind === 'quiumba') return 'q-lunge'
   if (enemy.kind === 'sombra') return 'shadow-rush'
-  if (enemy.kind === 'golem') return 'golem-slam'
+  if (enemy.kind === 'golem') return enemy.pattern % 2 ? 'golem-check' : 'golem-slam'
   const sequence = enemy.phase === 1
     ? ['boss-sweep', 'boss-charge', 'boss-fissure']
     : ['boss-fissure', 'boss-charge', 'boss-sweep', 'boss-sweep']
@@ -615,6 +654,7 @@ function updateEnemy(sim, enemy, guardiaoAwake) {
   const { player } = sim
   enemy.stateTick += 1
   enemy.cooldown = Math.max(0, enemy.cooldown - 1)
+  enemy.guardOpenTicks = Math.max(0, enemy.guardOpenTicks - 1)
   const move = ENEMY_MOVES[enemy.attackId]
   if (enemy.state === 'telegraph' && enemy.stateTick >= warningTicks(enemy, move)) {
     keepEnemyAttack(enemy, 'attack')
@@ -677,13 +717,37 @@ function updateEnemy(sim, enemy, guardiaoAwake) {
     : null
 }
 
-function damageEnemy(sim, enemy, move) {
+function openGuard(sim, enemy, duration, source, attackId) {
+  enemy.guardOpenTicks = duration
+  setState(enemy, 'hurt')
+  enemy.hurtTicks = 18
+  enemy.vx = 0
+  event(sim, 'guard-break', enemy, { source, attackId, duration })
+  awardStyle(sim, enemy, 'guard-break', 9, true)
+}
+
+function resolveGuard(sim, enemy) {
   const { player } = sim
   player.attackHits.add(enemy.id)
+  if (!enemy.guardEnabled || enemy.guardOpenTicks > 0) return false
+  if (player.attackId === WEAPONS[player.weapon].heavy) {
+    openGuard(sim, enemy, player.charged ? 86 : 54, 'heavy', player.attackId)
+    return false
+  }
+  sim.hitstop = Math.max(sim.hitstop, 2)
+  event(sim, 'guard-clash', enemy, { attackId: player.attackId })
+  return true
+}
+
+function damageEnemy(sim, enemy, move) {
+  const { player } = sim
+  const guardWasClosed = enemy.guardEnabled && enemy.guardOpenTicks === 0
+  if (resolveGuard(sim, enemy)) return
+  player.attackLanded = true
   player.combo += 1
   player.comboTicks = 72
   const weight = move.weight ?? 'light'
-  const braced = (enemy.kind === 'golem' || enemy.kind === 'guardiao')
+  const braced = (enemy.kind === 'guardiao' || (enemy.kind === 'golem' && !enemy.guardOpenTicks))
     && (enemy.state === 'telegraph' || enemy.state === 'attack')
   const absorbed = braced && weight !== 'heavy' && !move.counter
   const damage = move.finisher ? enemy.hp
@@ -694,6 +758,11 @@ function damageEnemy(sim, enemy, move) {
   const reaction = launched ? 'launch' : move.finisher ? 'finish' : move.dive ? 'slam' : move.counter ? 'counter' : weight
   const pause = move.finisher || move.counter || player.charged ? 4 : weight === 'heavy' ? 3 : 2
   sim.hitstop = Math.max(sim.hitstop, pause)
+  awardStyle(sim, enemy, player.attackId, 4)
+  if (!player.grounded || move.dive) awardStyle(sim, enemy, 'aerial', 5, true)
+  if (player.charged) awardStyle(sim, enemy, 'charged', 7, true)
+  if (move.counter) awardStyle(sim, enemy, 'counter', 7, true)
+  if (move.finisher) awardStyle(sim, enemy, 'finisher', 8, true)
   event(sim, 'hit', enemy, {
     attackId: player.attackId, damage, combo: player.combo, weight, charged: player.charged, absorbed,
     launched: Boolean(launched), reaction,
@@ -719,7 +788,8 @@ function damageEnemy(sim, enemy, move) {
   if (enemy.kind === 'golem' && weight !== 'heavy' && !player.charged && !move.counter
     && (enemy.state === 'telegraph' || enemy.state === 'attack')) return
   setState(enemy, 'hurt')
-  enemy.hurtTicks = launched || move.dive || move.counter ? 13 : 7 + Math.floor(move.recoil * player.attackPower)
+  enemy.hurtTicks = guardWasClosed ? 18 : launched || move.dive || move.counter
+    ? 13 : 7 + Math.floor(move.recoil * player.attackPower)
   enemy.vx = player.facing * move.recoil * Math.min(player.attackPower, 1.3)
   if (launched) {
     enemy.vy = -9.6
@@ -768,7 +838,9 @@ function damagePlayer(sim, enemy, move) {
     player.counterTicks = MOTION.parryCounterTicks
     const attackId = enemy.attackId
     keepEnemyAttack(enemy, 'recover')
+    if (enemy.guardEnabled) openGuard(sim, enemy, 78, 'parry', attackId)
     sim.hitstop = Math.max(sim.hitstop, 4)
+    awardStyle(sim, enemy, 'parry', 10, true, attackId)
     event(sim, 'parry', player, { attackerId: enemy.id, attackId })
     return
   }
@@ -776,6 +848,7 @@ function damagePlayer(sim, enemy, move) {
     player.hp = Math.max(1, player.hp - Math.max(1, Math.floor(move.damage * 0.22)))
     player.vx = enemy.facing * 2.6
     player.invulnerable = 10
+    setStyleScore(sim, -2)
     event(sim, 'guard', player, { attackerId: enemy.id })
     return
   }
@@ -795,6 +868,7 @@ function damagePlayer(sim, enemy, move) {
   player.invulnerable = MOTION.hurtProtection
   player.combo = 0
   player.comboTicks = 0
+  setStyleScore(sim, -8)
   event(sim, 'hurt', player, { attackerId: enemy.id, damage: move.damage })
 }
 
@@ -808,7 +882,13 @@ function resolveEnemyAttacks(sim) {
         [MOTION.dodgeFirstProtectedTick, MOTION.dodgeLastProtectedTick])
       if (dodging && !move.unblockable) {
         enemy.hitPlayer = true
-        event(sim, 'evade', sim.player, { attackerId: enemy.id, attackId: enemy.attackId })
+        const perfect = sim.player.stateTick <= MOTION.dodgeLastPerfectTick
+        if (perfect) {
+          awardStyle(sim, enemy, 'perfect-dodge', 11, true, enemy.attackId)
+          sim.hitstop = Math.max(sim.hitstop, 2)
+        }
+        event(sim, 'evade', sim.player, { attackerId: enemy.id, attackId: enemy.attackId, perfect })
+        if (perfect) event(sim, 'perfect-dodge', sim.player, { attackerId: enemy.id, attackId: enemy.attackId })
         continue
       }
       if (sim.player.invulnerable > (dodging && move.unblockable ? 1 : 0)) continue

@@ -1,12 +1,13 @@
 import { DODGE_TICKS } from './simulation.mjs';
 
-const originalAssets = import.meta.glob('./assets/originals/{actors.webp,actors.json,clips.json,motion*,response*,scenes*,gait*}', {
+const originalAssets = import.meta.glob('./assets/originals/{actors.webp,actors.json,clips.json,motion*,response*,scenes*,gait*,v4-scythe*}', {
   eager: true,
   query: '?url',
   import: 'default',
 });
 
 const atlases = [
+  { image: 'v4-scythe.webp', atlas: 'v4-scythe.json', clips: 'v4-scythe-clips.json', key: 'original-v4-scythe' },
   { image: 'response.webp', atlas: 'response.json', clips: 'response-clips.json', key: 'original-response' },
   { image: 'motion.webp', atlas: 'motion.json', clips: 'motion-clips.json', key: 'original-motion' },
   { image: 'gait.webp', atlas: 'gait.json', clips: 'gait-clips.json', key: 'original-gait' },
@@ -120,7 +121,7 @@ export function createActorSprites(scene) {
       const squash = landingFrame?.clip ? 0 : landing;
       let sprite = sprites.get(id);
       if (!selection || (actor.id && actor.state === 'dead')) {
-        sprite?.setVisible(false);
+        if (sprite?.visible) sprite.setVisible(false);
         return false;
       }
       const { texture, family, clip, frame } = selection;
@@ -129,7 +130,7 @@ export function createActorSprites(scene) {
         sprites.set(id, sprite);
       }
       if (sprite.texture !== texture) sprite.setTexture(texture.key, frame);
-      else sprite.setFrame(frame);
+      else if (sprite.frame.name !== frame) sprite.setFrame(frame);
 
       const [originX, originY] = clip?.pivot ?? family.pivot ?? [0.5, 0.833333];
       const scale = clip?.scale ?? family.scale ?? 1;
@@ -137,13 +138,25 @@ export function createActorSprites(scene) {
       const roll = rolling ? rollPose(actor) : null;
       const midY = originY - 0.27;
       const y = roll ? actor.y - sprite.frame.realHeight * scale * (originY - midY) + 8 * roll.tuck : actor.y;
-      sprite.setVisible(true).setPosition(Math.round(actor.x), Math.round(y));
-      sprite.setOrigin(originX, rolling ? midY : originY).setFlipX(actor.facing < 0);
-      sprite.setScale(scale * (1 + squash * 0.32 - (roll?.tuck ?? 0) * 0.24),
-        scale * (1 - squash - (roll?.tuck ?? 0) * 0.5));
-      sprite.setRotation(roll?.angle ?? rotationFor(actor, !clip));
-      if (actor.state === 'hurt') sprite.setTint(0xffc1b1);
-      else sprite.clearTint();
+      const px = Math.round(actor.x);
+      const py = Math.round(y);
+      const pivotY = rolling ? midY : originY;
+      const flip = actor.facing < 0;
+      const tuck = roll?.tuck ?? 0;
+      const scaleX = scale * (1 + squash * 0.32 - tuck * 0.24);
+      const scaleY = scale * (1 - squash - tuck * 0.5);
+      const angle = roll?.angle ?? rotationFor(actor, !clip);
+      const rotation = angle > Math.PI ? angle - Math.PI * 2
+        : angle < -Math.PI ? angle + Math.PI * 2 : angle;
+      const tint = actor.state === 'hurt' ? 0xffc1b1 : 0xffffff;
+
+      if (!sprite.visible) sprite.setVisible(true);
+      if (sprite.x !== px || sprite.y !== py) sprite.setPosition(px, py);
+      if (sprite.originX !== originX || sprite.originY !== pivotY) sprite.setOrigin(originX, pivotY);
+      if (sprite.flipX !== flip) sprite.setFlipX(flip);
+      if (sprite.scaleX !== scaleX || sprite.scaleY !== scaleY) sprite.setScale(scaleX, scaleY);
+      if (Math.abs(sprite.rotation - rotation) > 0.0001) sprite.setRotation(rotation);
+      if (sprite.tintTopLeft !== tint) sprite.setTint(tint);
       return true;
     },
   };

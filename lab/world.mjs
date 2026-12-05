@@ -21,14 +21,15 @@ export const ROOMS = {
     id: 'alameda', name: 'Alameda', ambience: 'limbo',
     platforms: [platform(200, 395, 130), platform(570, 369, 138)],
     enemies: [quiumba('alameda-quiumba', 485, 24)], exits: { left: 'oferenda', right: 'cruzeiro' },
-    markers: [],
+    markers: [marker('escuta-alameda', 'memory', 235, 'Marcas no caminho')],
   },
   cruzeiro: {
     id: 'cruzeiro', name: 'Cruzeiro', ambience: 'limbo',
     platforms: [platform(208, 381, 154), platform(651, 385, 143)], enemies: [],
     exits: { left: 'alameda', right: 'jazigos' },
     markers: [marker('cruzeiro', 'checkpoint', 400, 'Cruzeiro de retorno'),
-      marker('grade-cruzeiro', 'shortcut', 715, 'Atalho do Pátio')],
+      marker('grade-cruzeiro', 'shortcut', 715, 'Atalho do Pátio'),
+      marker('escuta-cruzeiro', 'memory', 553, 'Pausa no Cruzeiro')],
   },
   jazigos: {
     id: 'jazigos', name: 'Jazigos', ambience: 'celeste',
@@ -41,7 +42,8 @@ export const ROOMS = {
     id: 'ossario', name: 'Ossário', ambience: 'limbo',
     platforms: [platform(195, 380, 137), platform(366, 307, 134), platform(533, 267, 150), platform(734, 355, 133)],
     enemies: [shadow('ossario-sombra', 755)], exits: { left: 'jazigos', right: 'patio' },
-    markers: [marker('terraco', 'secret', 605, 'Terraço do Ossário', 267)],
+    markers: [marker('terraco', 'secret', 605, 'Terraço do Ossário', 267),
+      marker('escuta-ossario', 'memory', 310, 'Ecos do Ossário')],
   },
   patio: {
     id: 'patio', name: 'Pátio das Grades', ambience: 'infernal',
@@ -66,17 +68,31 @@ export const ROOMS = {
 const INTRO = [
   { speaker: 'Joana', text: 'Se puder me ouvir… preciso de ajuda.', portrait: 'joana' },
   { speaker: 'Gato', text: 'O Gato mia. Caveirinha aparece em espírito, invisível a Joana.', portrait: 'gato' },
-  { speaker: 'Caveirinha', text: 'Primeiro vamos levá-la ao portão. Depois voltamos para Joana.', portrait: 'caveirinha' },
+  { speaker: 'Caveirinha', text: 'Ouvi você, Joana. Gato, vamos levar a menina até o portão. Depois a gente volta.', portrait: 'caveirinha' },
 ];
 const DELIVERY = [
   { speaker: 'Garota', text: 'É aqui que eu tenho de seguir?', portrait: 'garota' },
-  { speaker: 'Caveirinha', text: 'É aqui. Tem alguém te esperando do outro lado.', portrait: 'caveirinha' },
+  { speaker: 'Caveirinha', text: 'Até aqui eu venho com você. Agora pode ir no seu passo.', portrait: 'caveirinha' },
   { speaker: 'Anjo', text: 'Pode vir. Eu recebo você daqui.', portrait: 'anjo', crossesGate: true },
   { speaker: 'Caveirinha', text: 'A travessia acabou. Agora vamos descobrir o que aflige Joana.', portrait: 'caveirinha', crossesGate: true },
 ];
 
 const SECRET_NAMES = { nicho: 'Memória dos Jazigos', terraco: 'Memória do Ossário' };
 const CHECKPOINTS = { cruzeiro: { roomId: 'cruzeiro', spawnX: 400 }, antessala: { roomId: 'patio', spawnX: 793 } };
+const caveirinha = text => ({ speaker: 'Caveirinha', text, portrait: 'caveirinha' });
+const MEMORIES = {
+  'escuta-alameda': [caveirinha('Gato, fica de olho. A menina já perdeu o rumo uma vez. A gente anda no passo dela.')],
+  'escuta-cruzeiro': [caveirinha('Aqui dá pra respirar. A gente pode voltar por este marco se o caminho apertar.')],
+  'escuta-ossario': [caveirinha('Tá ouvindo, Gato? Tem eco que fica chamando pelo mesmo lugar mesmo quando a saída já abriu.')],
+};
+const PASSAGES = {
+  'alameda-quiumba': [caveirinha('Acabou a briga. Deixo uma luz aqui. Quando estiver pronto, segue por ela.')],
+  'jazigos-sombra': [caveirinha('Ficou rodando nas mesmas pedras. Olha lá pra frente. O caminho abriu.')],
+  'ossario-sombra': [caveirinha('Esse eco soltou. Gato, mostra pra ele por onde passamos.')],
+  'patio-quiumba': [caveirinha('A grade já não segura você. Vai com calma. Deixa a pressa aqui.')],
+  'patio-vigia': [caveirinha('Já pode descansar desse posto. Deixo a passagem aberta pra você também.')],
+  'guardiao-final': [caveirinha('O portão está livre. Se você quiser deixar a guarda, eu mostro um rumo.')],
+};
 
 function readProgress(storage) {
   try {
@@ -89,10 +105,11 @@ function readProgress(storage) {
 }
 
 function save(world) {
-  const { checkpoint, cleared, secrets, introSeen, flame, shortcut, completed } = world;
+  const { checkpoint, cleared, secrets, listened, guided, introSeen, flame, shortcut, completed } = world;
   try {
     world.storage?.setItem(SAVE_KEY, JSON.stringify({
-      version: 1, checkpoint, cleared: [...cleared], secrets: [...secrets], introSeen, flame, shortcut, completed,
+      version: 1, checkpoint, cleared: [...cleared], secrets: [...secrets],
+      listened: [...listened], guided: [...guided], introSeen, flame, shortcut, completed,
     }));
   } catch {
     // A denied or full store does not block the active run.
@@ -104,9 +121,12 @@ export function createWorld(storage) {
   const checkpoint = Object.hasOwn(CHECKPOINTS, saved.checkpoint) ? saved.checkpoint : null;
   const cleared = new Set(Array.isArray(saved.cleared) ? saved.cleared.filter(id => Object.hasOwn(ROOMS, id)) : []);
   const secrets = new Set(Array.isArray(saved.secrets) ? saved.secrets.filter(id => Object.hasOwn(SECRET_NAMES, id)) : []);
+  const listened = new Set(Array.isArray(saved.listened) ? saved.listened.filter(id => Object.hasOwn(MEMORIES, id)) : []);
+  const guided = new Set(Array.isArray(saved.guided) ? saved.guided.filter(id => Object.hasOwn(PASSAGES, id)) : []);
   const start = saved.completed ? { roomId: 'portao', spawnX: 672 } : CHECKPOINTS[checkpoint];
   return {
-    storage, checkpoint, cleared, secrets, roomId: start?.roomId ?? FIRST_ROOM, spawnX: start?.spawnX ?? 138,
+    storage, checkpoint, cleared, secrets, listened, guided,
+    roomId: start?.roomId ?? FIRST_ROOM, spawnX: start?.spawnX ?? 138,
     introSeen: !!saved.introSeen, flame: !!saved.flame, shortcut: !!saved.shortcut, completed: !!saved.completed,
     dialogue: !saved.introSeen && !saved.completed ? INTRO[0] : null, dialogueIndex: 0,
     dialogueScene: !saved.introSeen && !saved.completed ? 'intro' : null,
@@ -132,18 +152,27 @@ function stateOf(world, item) {
   if (item.type === 'shortcut') return world.shortcut ? 'open' : 'closed';
   if (item.type === 'perception') return world.flame ? 'active' : 'available';
   if (item.type === 'secret') return world.secrets.has(item.id) ? 'collected' : 'hidden';
+  if (item.type === 'memory') return world.listened.has(item.id) ? 'collected' : 'hidden';
+  if (item.type === 'passage') return world.guided.has(item.id) ? 'collected' : 'available';
   if (item.type === 'gate') return world.completed || world.dialogue?.crossesGate ? 'open' : 'closed';
   return 'available';
 }
 
 export function worldMarkers(world) {
   const room = ROOMS[world.roomId];
-  const objects = room.markers.map(item => ({ ...item, state: stateOf(world, item) }));
+  const objects = roomObjects(world).map(item => ({ ...item, state: stateOf(world, item) }));
   const exits = Object.entries(room.exits).map(([side, id]) => ({
     id: `${side}-${id}`, type: 'exit', side, x: side === 'left' ? LEFT_EDGE : RIGHT_EDGE,
     y: FLOOR, label: ROOMS[id].name, state: exitState(world, side) ? 'closed' : 'open',
   }));
   return [...objects, ...exits];
+}
+
+function roomObjects(world) {
+  const room = ROOMS[world.roomId];
+  if (!world.cleared.has(room.id)) return room.markers;
+  return [...room.markers, ...room.enemies.filter(enemy => Object.hasOwn(PASSAGES, enemy.id)).map(enemy =>
+    marker(enemy.id, 'passage', enemy.x, 'Presença a encaminhar', enemy.y ?? FLOOR))];
 }
 
 function notice(world, text) {
@@ -169,28 +198,39 @@ function respawn(world) {
   return transition;
 }
 
+function dialogueScript(scene) {
+  if (scene === 'intro') return INTRO;
+  if (scene === 'delivery') return DELIVERY;
+  return MEMORIES[scene] ?? PASSAGES[scene];
+}
+
 function startDialogue(world, scene) {
   world.dialogueScene = scene;
   world.dialogueIndex = 0;
-  world.dialogue = scene === 'intro' ? INTRO[0] : DELIVERY[0];
+  world.dialogue = dialogueScript(scene)[0];
 }
 
 function advanceDialogue(world) {
-  const intro = world.dialogueScene === 'intro';
-  const script = intro ? INTRO : DELIVERY;
+  const scene = world.dialogueScene;
+  const script = dialogueScript(scene);
   world.dialogueIndex += 1;
   world.dialogue = script[world.dialogueIndex] ?? null;
   if (world.dialogue) return;
   world.dialogueScene = null;
-  if (intro) world.introSeen = true;
-  else world.completed = true;
+  if (scene === 'intro') world.introSeen = true;
+  else if (scene === 'delivery') world.completed = true;
+  else if (Object.hasOwn(MEMORIES, scene)) world.listened.add(scene);
+  else if (Object.hasOwn(PASSAGES, scene)) {
+    world.guided.add(scene);
+    notice(world, 'Presença encaminhada.');
+  }
   save(world);
 }
 
 function nearestItem(world, player) {
   let target = null;
   let distance = Infinity;
-  for (const item of ROOMS[world.roomId].markers) {
+  for (const item of roomObjects(world)) {
     const state = stateOf(world, item);
     if (item.type === 'story' || state === 'collected' || (item.type === 'gate' && world.completed)) continue;
     if (item.type === 'perception' && world.flame) continue;
@@ -225,6 +265,9 @@ function useItem(world, sim, item) {
     notice(world, 'Grade aberta. Interaja para voltar ao Cruzeiro.');
   } else if (item.type === 'gate') {
     startDialogue(world, 'delivery');
+  } else if (item.type === 'memory' || item.type === 'passage') {
+    startDialogue(world, item.id);
+    return;
   }
   save(world);
 }
@@ -279,6 +322,8 @@ export function worldHud(world) {
   else if (target?.type === 'checkpoint') prompt = 'Ativar marco e restaurar vida';
   else if (target?.type === 'perception') prompt = 'Pedir percepção ao Gato';
   else if (target?.type === 'secret') prompt = 'Revelar memória com o Gato';
+  else if (target?.type === 'memory') prompt = 'Escutar com o Gato';
+  else if (target?.type === 'passage') prompt = 'Encaminhar a presença';
   else if (target?.type === 'gate') prompt = 'Acompanhar a entrega';
   else if (target?.type === 'shortcut' && world.shortcut) prompt = 'Usar atalho';
   else if (target?.id === 'grade-patio') prompt = 'Abrir grade do Cruzeiro';
@@ -290,6 +335,7 @@ export function worldHud(world) {
     canInteract: !!prompt && (target?.id !== 'grade-cruzeiro' || world.shortcut),
     notice: world.now < world.noticeUntil ? world.notice : '',
     flames: Number(world.flame), secrets: world.secrets.size, secretTotal: Object.keys(SECRET_NAMES).length,
+    guided: world.guided.size, listened: world.listened.size,
     escort: world.introSeen && !world.completed && world.roomId !== FIRST_ROOM && world.roomId !== 'arena',
     gateOpen: world.completed || !!world.dialogue?.crossesGate,
   };

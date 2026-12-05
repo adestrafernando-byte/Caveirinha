@@ -4,6 +4,8 @@ import { ARENA } from './simulation.mjs';
 const PIXEL = 2;
 const BACKDROP_KEY = 'cemetery-backdrop';
 const HAZE = '#5d657c';
+const IDLE_TEXTURE_LIMIT = 6;
+const sceneryCaches = new WeakMap();
 
 function variation(seed) {
   return ((Math.imul(seed ^ 0x2193, 0x27d4eb2d) >>> 10) & 1023) / 1023;
@@ -40,6 +42,32 @@ function bake(scene, key, width, height, draw) {
   texture.refresh();
   texture.setFilter(Phaser.Textures.FilterMode.NEAREST);
   return texture;
+}
+
+function sceneryTexture(scene, key, width, height, draw) {
+  const manager = scene.textures;
+  let cache = sceneryCaches.get(manager);
+  if (!cache) {
+    cache = new Map();
+    sceneryCaches.set(manager, cache);
+  }
+  let entry = cache.get(key);
+  if (!entry) {
+    const texture = bake(scene, key, width, height, draw);
+    entry = { texture, refs: 0 };
+  }
+  cache.delete(key);
+  cache.set(key, entry);
+  entry.refs += 1;
+  scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+    entry.refs -= 1;
+    const idle = [...cache].filter(([, item]) => item.refs === 0);
+    for (const [idleKey] of idle.slice(0, Math.max(0, idle.length - IDLE_TEXTURE_LIMIT))) {
+      manager.remove(idleKey);
+      cache.delete(idleKey);
+    }
+  });
+  return entry.texture.key;
 }
 
 function sky(context, { width, height }) {
@@ -308,15 +336,12 @@ export function preloadPilotScenery(scene) {
 }
 
 export function createScenery(scene, arena = ARENA, ambience = 'celeste') {
-  const { width, height, floor } = arena;
+  const { width, height, floor, platforms } = arena;
+  const lowVisuals = Boolean(scene.registry.get('lowVisuals'));
   const torchPositions = [93, Math.round(width * 0.4), Math.round(width * 0.61), width - 96];
   const lanternPositions = [[0.217, 0.779], [0.323, 0.682], [0.43, 0.845], [0.616, 0.722]];
-  const textures = [];
-  const createLayerTexture = (name, w, h, draw) => {
-    const texture = bake(scene, `${scene.sys.settings.key}-scenery-${name}`, w, h, draw);
-    textures.push(texture.key);
-    return texture.key;
-  };
+  const createLayerTexture = (name, w, h, draw) =>
+    sceneryTexture(scene, `cav-scenery:${name}:${w}x${h}`, w, h, draw);
   const profile = {
     celeste: [BACKDROP_KEY, 0x201b2d, 0.14],
     limbo: ['crypt-backdrop', 0x25283f, 0.22],
@@ -335,7 +360,7 @@ export function createScenery(scene, arena = ARENA, ambience = 'celeste') {
   } else {
     const skyKey = createLayerTexture('sky', width, height, (context) => sky(context, arena));
     backdrop = scene.add.image(width / 2, height / 2, skyKey).setScale(PIXEL).setDepth(-90);
-    const skylineKey = createLayerTexture('skyline', width + 32, height, (context) =>
+    const skylineKey = createLayerTexture(`skyline:${floor}`, width + 32, height, (context) =>
       skyline(context, { width: width + 32, floor }));
     distant = scene.add.image(-16, 0, skylineKey).setOrigin(0).setScale(PIXEL).setDepth(-70);
   }
@@ -343,31 +368,47 @@ export function createScenery(scene, arena = ARENA, ambience = 'celeste') {
   const fogHeight = 92;
   const fogKey = createLayerTexture('fog', fogWidth, fogHeight, (context) => mist(context, fogWidth, fogHeight));
   const farFog = scene.add.image(-50, floor - 198, fogKey).setOrigin(0).setScale(PIXEL).setDepth(-60);
-  const nearFog = scene.add.image(-50, floor - 90, fogKey).setOrigin(0).setScale(PIXEL).setDepth(-34).setAlpha(0.62);
+  const nearFog = lowVisuals ? null : scene.add.image(-50, floor - 90, fogKey)
+    .setOrigin(0).setScale(PIXEL).setDepth(-34).setAlpha(0.62);
 
-  const stageKey = createLayerTexture('stage', width, height, (context) =>
-    stage(context, arena, hasBackdrop ? [] : torchPositions, hasBackdrop));
-  scene.add.image(0, 0, stageKey).setOrigin(0).setScale(PIXEL).setDepth(-42);
-  if (scene.textures.exists('pilot-ground')) {
-    const ground = scene.add.image(width / 2, floor + 2, 'pilot-ground')
-      .setOrigin(0.5, 0).setDepth(-40);
+  const groundTop = floor + 2;
+  const ground = scene.textures.exists('pilot-ground')
+    ? scene.add.image(width / 2, groundTop, 'pilot-ground').setOrigin(0.5, 0).setDepth(-40)
+    : null;
+  if (ground) {
     ground.setScale(width / ground.width);
   }
-  const torchKey = createLayerTexture('torch', 52, 52, (context) => flame(context, 52, 52, hasBackdrop));
-  const torches = torchPositions.map((x, index) => {
+  // Crop only transparent space and masonry behind the fully opaque floor art.
+  // The fallback draws tall trees and the portal, so retain its full canvas.
+  const stageTop = hasBackdrop
+    ? Math.max(0, Math.floor(Math.min(floor, ...platforms.map(({ y }) => y)) / PIXEL) * PIXEL)
+    : 0;
+  const stageBottom = ground?.displayHeight >= height - groundTop ? groundTop : height;
+  const layoutKey = platforms.map(({ x, y, width: span, height: rise }) =>
+    [x, y, span, rise].join(',')).join(';');
+  const stageKey = createLayerTexture(
+    `stage:${floor}:${stageTop}:${height}:${Number(hasBackdrop)}:${layoutKey}`,
+    width, stageBottom - stageTop,
+    (context) => {
+      context.translate(0, -stageTop);
+      stage(context, arena, hasBackdrop ? [] : torchPositions, hasBackdrop);
+    },
+  );
+  scene.add.image(0, stageTop, stageKey).setOrigin(0).setScale(PIXEL).setDepth(-42);
+
+  const torchKey = lowVisuals && hasBackdrop ? null
+    : createLayerTexture(hasBackdrop ? 'lantern-glow' : 'torch', 52, 52, (context) =>
+      flame(context, 52, 52, hasBackdrop));
+  const torches = torchKey ? torchPositions.map((x, index) => {
     const [ratioX, ratioY] = lanternPositions[index];
     const lightX = hasBackdrop ? backdrop.x + (ratioX - 0.5) * backdrop.displayWidth : x;
     const lightY = hasBackdrop ? backdrop.y + (ratioY - 0.5) * backdrop.displayHeight : floor - 62;
     return scene.add.image(lightX, lightY, torchKey).setScale(PIXEL)
       .setDepth(hasBackdrop ? -72 : -25);
-  });
-
-  scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
-    for (const key of textures) scene.textures.remove(key);
-  });
+  }) : [];
 
   const reducedMotion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
-  const sceneryInterval = scene.game.device.input.touch ? 2 : 1;
+  const sceneryInterval = lowVisuals ? 3 : scene.game.device.input.touch ? 2 : 1;
   let lastTick = -Infinity;
 
   return {
@@ -378,7 +419,7 @@ export function createScenery(scene, arena = ARENA, ambience = 'celeste') {
       if (hasBackdrop) backdrop.x = Math.round(width / 2 - offset * 0.35);
       if (distant) distant.x = Math.round(-16 - offset);
       farFog.x = Math.round(-50 + Math.sin(tick / 250) * 32 - offset * 0.5);
-      nearFog.x = Math.round(-50 + Math.sin(tick / 180 + 1) * 35);
+      if (nearFog) nearFog.x = Math.round(-50 + Math.sin(tick / 180 + 1) * 35);
       for (const [index, torch] of torches.entries()) {
         const pulse = Math.sin(tick * 0.24 + index * 2.3) * 0.055 + Math.sin(tick * 0.13 + index) * 0.04;
         if (hasBackdrop) torch.x = backdrop.x + (lanternPositions[index][0] - 0.5) * backdrop.displayWidth;

@@ -13,6 +13,8 @@ const hud = {
   enemy: document.querySelector('#enemy-name'),
   enemyHp: document.querySelector('#enemy-hp'),
   enemyLife: document.querySelector('#enemy-life'),
+  style: document.querySelector('#combat-style'),
+  guard: document.querySelector('#enemy-guard'),
   combo: document.querySelector('#combo'),
   room: document.querySelector('#room-name'),
   progress: document.querySelector('#journey-progress'),
@@ -30,14 +32,19 @@ function showLife(text, bar, value, maximum) {
   bar.value = value;
 }
 
-function showHud({ weapon, hp, maxHp, enemyKind, enemyName: label, enemyHp, enemyMaxHp, combo, message, outcome, journey }) {
+function showHud({ weapon, hp, maxHp, enemyKind, enemyName: label, enemyHp, enemyMaxHp, combo, style, guard, message, outcome, journey }) {
   const weaponName = weapon === 'daga' ? 'Daga' : 'Foice';
   const enemyName = label || ({ guardiao: 'Guardião', quiumba: 'Quiumba', sombra: 'Sombra', golem: 'Vigia de pedra' }[enemyKind] ?? 'Sem ameaça');
   if (hud.weapon.textContent !== weaponName) hud.weapon.textContent = weaponName;
   if (hud.enemy.textContent !== enemyName) hud.enemy.textContent = enemyName;
   showLife(hud.playerHp, hud.playerLife, hp, maxHp);
   showLife(hud.enemyHp, hud.enemyLife, enemyHp, enemyMaxHp);
-  hud.combo.textContent = combo > 1 ? `×${combo}` : '';
+  const comboLabel = combo > 1 ? `×${combo}` : '';
+  if (hud.combo.textContent !== comboLabel) hud.combo.textContent = comboLabel;
+  const styleLabel = `Estilo ${style.rank} · ${style.score} · Máx. ${style.bestRank}`;
+  if (hud.style.textContent !== styleLabel) hud.style.textContent = styleLabel;
+  const guardLabel = guard === 'open' ? 'Guarda aberta' : guard === 'closed' ? 'Guarda fechada' : '';
+  if (hud.guard.textContent !== guardLabel) hud.guard.textContent = guardLabel;
 
   const notice = outcome === 'won' ? 'Treino concluído'
     : outcome === 'lost' ? 'Treino encerrado. Reinicie para tentar de novo.'
@@ -59,6 +66,8 @@ function showHud({ weapon, hp, maxHp, enemyKind, enemyName: label, enemyHp, enem
   }
 }
 
+const lowVisuals = new URLSearchParams(location.search).get('perfil') === 'leve';
+
 const game = new Phaser.Game({
   type: Phaser.AUTO,
   parent: 'game',
@@ -75,6 +84,7 @@ const game = new Phaser.Game({
     preBoot(instance) {
       instance.registry.set('inputAdapter', input);
       instance.registry.set('domHud', true);
+      instance.registry.set('lowVisuals', lowVisuals);
       instance.events.on('arena:hud', showHud);
     },
   },

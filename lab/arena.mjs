@@ -43,6 +43,9 @@ const EVENT_LABELS = {
   phase: 'Guardião · segunda fase',
   'charge-ready': 'Golpe carregado · solte',
   finisher: 'Golpe de misericórdia',
+  'guard-break': 'Guarda quebrada · ataque agora',
+  'guard-clash': 'Guarda fechada · Forte ou defesa perfeita',
+  'perfect-dodge': 'Esquiva perfeita',
 };
 
 function polygon(paint, color, vertices, alpha = 1) {
@@ -455,9 +458,12 @@ export class Arena extends Phaser.Scene {
     this.simulation = createSimulation({
       arena: this.geometry, enemies: room.enemies, spawnX: this.entry.spawnX ?? this.world.spawnX,
       player: { ...this.entry.player, canDoubleJump: this.world.flame }, campaign: true,
+      style: this.entry.style,
     });
     this.inputAdapter = this.registry.get('inputAdapter');
     this.remainder = 0;
+    this.lowVisuals = Boolean(this.registry.get('lowVisuals'));
+    this.domHud = Boolean(this.registry.get('domHud'));
     this.effects = [];
     this.trace = [];
     this.visualTick = 0;
@@ -498,7 +504,7 @@ export class Arena extends Phaser.Scene {
       backgroundColor: '#17141e',
       padding: { x: 12, y: 7 },
     }).setOrigin(0.5, 0).setDepth(8).setVisible(false);
-    if (this.registry.get('domHud')) {
+    if (this.domHud) {
       this.weaponLabel.setVisible(false);
       this.enemyLabel.setVisible(false);
       this.hudPaint.setVisible(false);
@@ -523,7 +529,7 @@ export class Arena extends Phaser.Scene {
       if (change?.room) {
         const { hp, maxHp, weapon } = model.player;
         this.scene.restart({
-          world: this.world, spawnX: change.spawnX,
+          world: this.world, spawnX: change.spawnX, style: model.style,
           player: { hp: change.heal ? maxHp : Math.max(1, hp), maxHp, weapon },
         });
         return;
@@ -648,7 +654,7 @@ export class Arena extends Phaser.Scene {
     if (['swing', 'parry', 'guard', 'evade', 'hurt', 'defeat', 'hit', 'jump', 'land', 'dodge', 'phase'].includes(event.type)) {
       const actor = event.id === 'player' ? player : enemies.find(({ id }) => id === event.id);
       const floorCue = ['jump', 'land', 'dodge'].includes(event.type);
-      if (this.effects.length >= 22) this.effects.shift();
+      if (this.effects.length >= (this.lowVisuals ? 10 : 22)) this.effects.shift();
       const offset = ['parry', 'guard'].includes(event.type) ? player.facing * 16 : 0;
       const facing = event.facing ?? actor?.facing ?? player.facing;
       const reach = event.type === 'swing' && actor?.attackBox && this.actorSprites.hasEmbeddedSwing(actor)
@@ -708,7 +714,7 @@ export class Arena extends Phaser.Scene {
     this.scenery.update(reduced ? 0 : this.visualTick, reduced ? ARENA.width / 2 : player.x);
 
     this.shadows.clear();
-    const actors = this.catVisual ? [player, ...enemies, this.catVisual] : [player, ...enemies];
+    const actors = this.lowVisuals ? [] : this.catVisual ? [player, ...enemies, this.catVisual] : [player, ...enemies];
     for (const entity of actors) {
       if (entity.state === 'dead') continue;
       const shadowWidth = entity.w * (entity.grounded ? 1.35 : 0.8);
@@ -729,20 +735,29 @@ export class Arena extends Phaser.Scene {
       ? clamp01(1 - landingAge / 6) * (this.landing?.force ?? 0) * (reduced ? 0.07 : 0.15) : 0;
     const pose = player.state === 'run' ? { ...player, stateTick: this.gaitTick } : player;
     const playerInAtlas = this.actorSprites.render(pose, tick, { landing: landingPose, landingAge });
-    this.playerPaint.clear().setVisible(!playerInAtlas)
-      .setPosition(Math.round(player.x), Math.round(player.y))
-      .setScale(player.facing * (1 + landingPose * 0.32), 0.72 * (1 - landingPose));
-    this.playerPaint.setAngle(player.state === 'dead' ? -70 * player.facing : 0);
-    this.playerPaint.setAlpha(player.invulnerable && player.state === 'hurt' ? 0.78 : 1);
-    if (!playerInAtlas) playerPose(this.playerPaint, player, tick);
+    this.playerPaint.setVisible(!playerInAtlas);
+    if (!playerInAtlas) {
+      this.playerPaint.clear()
+        .setPosition(Math.round(player.x), Math.round(player.y))
+        .setScale(player.facing * (1 + landingPose * 0.32), 0.72 * (1 - landingPose))
+        .setAngle(player.state === 'dead' ? -70 * player.facing : 0)
+        .setAlpha(player.invulnerable && player.state === 'hurt' ? 0.78 : 1);
+      playerPose(this.playerPaint, player, tick);
+    }
 
     for (const enemy of enemies) {
-      if (!this.actors.has(enemy.id)) this.actors.set(enemy.id, this.add.graphics().setDepth(3));
-      const paint = this.actors.get(enemy.id);
-      paint.clear().setPosition(Math.round(enemy.x), Math.round(enemy.y)).setScale(enemy.facing, 1);
       const enemyInAtlas = this.actorSprites.render(enemy, tick);
-      paint.setVisible(enemy.state !== 'dead' && !enemyInAtlas);
-      if (paint.visible) enemyPose(paint, enemy, tick);
+      let paint = this.actors.get(enemy.id);
+      if (enemy.state === 'dead' || enemyInAtlas) {
+        paint?.setVisible(false);
+        continue;
+      }
+      if (!paint) {
+        paint = this.add.graphics().setDepth(3);
+        this.actors.set(enemy.id, paint);
+      }
+      paint.clear().setVisible(true).setPosition(Math.round(enemy.x), Math.round(enemy.y)).setScale(enemy.facing, 1);
+      enemyPose(paint, enemy, tick);
     }
     for (const [id, paint] of this.actors) {
       if (!enemies.some((enemy) => enemy.id === id)) paint.setVisible(false);
@@ -756,14 +771,15 @@ export class Arena extends Phaser.Scene {
       circle(this.effectPaint, PALETTE.gold, player.x + player.facing * 24, player.y - 37,
         3 + readiness * 6, 0.55 + readiness * 0.4);
     }
-    for (const effect of this.effects) impact(this.effectPaint, effect, reduced);
+    for (const effect of this.effects) impact(this.effectPaint, effect, reduced || this.lowVisuals);
     this.renderMarkers();
     this.renderDebug();
 
+    if (this.domHud) return;
     const message = outcome === 'won' ? 'Treino concluído · use Reiniciar para repetir'
       : outcome === 'lost' ? 'Treino interrompido · use Reiniciar para tentar de novo'
         : tick < this.statusUntil ? this.statusText : '';
-    this.notice.setText(message).setVisible(Boolean(message && !this.registry.get('domHud')));
+    this.notice.setText(message).setVisible(Boolean(message));
   }
 
   renderMarkers() {
@@ -811,6 +827,7 @@ export class Arena extends Phaser.Scene {
 
   publishHud() {
     const { player, enemies, outcome, tick } = this.simulation;
+    const { rank, score, bestRank } = this.simulation.style;
     const enemy = enemies.find(({ state }) => state !== 'dead') ?? enemies.at(-1);
     const hud = {
       weapon: player.weapon,
@@ -820,6 +837,8 @@ export class Arena extends Phaser.Scene {
       enemyMaxHp: enemy?.maxHp ?? 1,
       enemyKind: enemy?.kind ?? '',
       combo: player.combo,
+      style: { rank, score, bestRank },
+      guard: enemy?.guardEnabled && enemy.state !== 'dead' ? (enemy.guardOpenTicks > 0 ? 'open' : 'closed') : null,
       message: tick < this.statusUntil ? this.statusText : '',
       outcome,
       enemyName: enemy?.name,
@@ -829,6 +848,8 @@ export class Arena extends Phaser.Scene {
     if (signature === this.hudSignature) return;
     this.hudSignature = signature;
 
+    this.game.events.emit('arena:hud', hud);
+    if (this.domHud) return;
     const paint = this.hudPaint;
     paint.clear();
     const label = weaponName(hud.weapon);
@@ -836,7 +857,6 @@ export class Arena extends Phaser.Scene {
     this.enemyLabel.setText(hud.enemyKind === 'guardiao' ? 'Guardião' : 'Quiumba');
     meter(paint, 23, Math.max(0, hud.hp / hud.maxHp), PALETTE.gold);
     meter(paint, ARENA.width - 199, Math.max(0, hud.enemyHp / hud.enemyMaxHp), PALETTE.vermilion);
-    this.game.events.emit('arena:hud', hud);
   }
 }
 
