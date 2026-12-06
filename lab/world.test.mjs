@@ -35,6 +35,13 @@ function run() {
   return { world, storage, step, press, right, at, clear, simulation: () => sim };
 }
 
+test('weapon mastery round trips independently of the combat style', () => {
+  const play = run();
+  play.simulation().player.mastery = { foice: 20, daga: 3, lingua: 0 };
+  play.step({});
+  assert.deepEqual(createWorld(play.storage).mastery, { foice: 20, daga: 3, lingua: 0 });
+});
+
 test('postponing a passage leaves it available without recording a choice', () => {
   const play = run();
   play.press();
@@ -124,4 +131,80 @@ test('optional listening and guidance persist independently from the delivery', 
   assert.equal(worldHud(restored).guided, 1);
   assert.equal(worldHud(restored).listened, 1);
   assert.equal(worldHud(restored).completed, false);
+});
+
+test('optional rift relies on the acquisition event and opens only through tongue contact', () => {
+  const r = run();
+  r.press(); r.press(); r.press();
+  r.right(); r.right();
+  r.at('checkpoint');
+  assert.equal(r.at('rift').room.id, 'fenda-da-lingua');
+  assert.equal(worldHud(r.world).dialogue.speaker, 'Caveirinha');
+  r.press();
+  assert.equal(r.simulation().enemies[0].kind, 'demonio');
+  r.clear();
+  assert.equal(r.right(), undefined);
+  assert.equal(r.world.tongueUnlocked, false);
+
+  const sim = r.simulation();
+  sim.events = [{ type: 'tongue-acquired' }];
+  r.step({});
+  assert.equal(worldHud(r.world).tongueUnlocked, true);
+  assert.equal(worldHud(r.world).dialogue.speaker, 'Caveirinha');
+  r.press();
+  sim.events = [];
+  sim.player.state = 'attack';
+  sim.player.weapon = 'foice';
+  sim.player.attackBox = { x: 745, y: 400, width: 30, height: 15 };
+  r.step({});
+  assert.equal(worldHud(r.world).tongueSealOpen, false);
+
+  sim.player.weapon = 'lingua';
+  sim.player.attackBox = { x: 745, y: 300, width: 30, height: 15 };
+  r.step({});
+  assert.equal(worldHud(r.world).tongueSealOpen, false);
+  sim.player.attackBox.y = 400;
+  r.step({});
+  assert.equal(worldHud(r.world).tongueSealOpen, true);
+  const chamber = r.right();
+  assert.equal(chamber.room.id, 'camara-dos-ecos');
+  assert.equal(chamber.room.enemies[0].kind, 'sombra');
+  assert.ok(chamber.room.enemies[0].hp >= 40);
+
+  const respawn = r.step({ pressed: { reset: true } });
+  assert.equal(respawn.room.id, 'cruzeiro');
+  assert.equal(r.at('rift').room.enemies.length, 0);
+  assert.equal(r.right().room.id, 'camara-dos-ecos');
+  const restored = createWorld(r.storage);
+  assert.equal(restored.roomId, 'cruzeiro');
+  assert.equal(restored.tongueSealOpen, true);
+  assert.equal(restored.completed, false);
+});
+
+test('previous save schema can enter the new rift without losing progress', () => {
+  const storage = { getItem: () => JSON.stringify({
+    version: 1, introSeen: true, checkpoint: 'cruzeiro', cleared: ['alameda'],
+    secrets: ['nicho'], flame: true, guided: ['alameda-quiumba'],
+  }) };
+  const world = createWorld(storage);
+  assert.equal(world.roomId, 'cruzeiro');
+  assert.equal(world.flame, true);
+  assert.equal(world.secrets.has('nicho'), true);
+  assert.equal(world.guided.has('alameda-quiumba'), true);
+  assert.equal(world.tongueUnlocked, false);
+  assert.equal(worldMarkers(world).some(item => item.type === 'rift'), true);
+});
+
+test('malformed or out-of-order rift save flags cannot grant access', () => {
+  for (const flags of [{ tongueUnlocked: 'true', tongueSealOpen: 'true' },
+    { tongueUnlocked: false, tongueSealOpen: true }]) {
+    const world = createWorld({ getItem: () => JSON.stringify({ version: 1, ...flags }) });
+    assert.equal(world.tongueUnlocked, false);
+    assert.equal(world.tongueSealOpen, false);
+  }
+  const world = createWorld({ getItem: () => JSON.stringify({
+    version: 1, tongueUnlocked: true, tongueSealOpen: 1,
+  }) });
+  assert.equal(world.tongueUnlocked, true);
+  assert.equal(world.tongueSealOpen, false);
 });

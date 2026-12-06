@@ -4,6 +4,10 @@ const LEFT_EDGE = 51;
 const RIGHT_EDGE = 909;
 const SAVE_KEY = 'caveirinha-travessia-v1';
 const FIRST_ROOM = 'oferenda';
+const RIFT_ROOM = 'fenda-da-lingua';
+const CHAMBER_ROOM = 'camara-dos-ecos';
+const RIFT_ENTRANCE = 590;
+const TONGUE_SEAL = 760;
 
 const platform = (x, y, width) => ({ x, y, width, height: 14 });
 const quiumba = (id, x, hp = 30) => ({ id, kind: 'quiumba', x, width: 36, height: 44, hp });
@@ -29,7 +33,22 @@ export const ROOMS = {
     exits: { left: 'alameda', right: 'jazigos' },
     markers: [marker('cruzeiro', 'checkpoint', 400, 'Cruzeiro de retorno'),
       marker('grade-cruzeiro', 'shortcut', 715, 'Atalho do Pátio'),
-      marker('escuta-cruzeiro', 'memory', 553, 'Pausa no Cruzeiro')],
+      marker('escuta-cruzeiro', 'memory', 510, 'Pausa no Cruzeiro'),
+      marker('fenda-cruzeiro', 'rift', RIFT_ENTRANCE, 'Fenda da Língua')],
+  },
+  [RIFT_ROOM]: {
+    id: RIFT_ROOM, name: 'Fenda da Língua', ambience: 'infernal',
+    platforms: [],
+    enemies: [{ id: 'demonio-da-fenda', kind: 'demonio', x: 503, width: 50, height: 72, hp: 67 }],
+    exits: { left: 'cruzeiro', right: CHAMBER_ROOM },
+    markers: [marker('selo-da-lingua', 'tongue-seal', TONGUE_SEAL, 'Trava da Câmara dos Ecos')],
+  },
+  [CHAMBER_ROOM]: {
+    id: CHAMBER_ROOM, name: 'Câmara dos Ecos', ambience: 'limbo',
+    platforms: [platform(248, 386, 135), platform(533, 370, 133)],
+    enemies: [{ ...shadow('camara-sombra', 515), hp: 51 }],
+    exits: { left: RIFT_ROOM },
+    markers: [marker('escuta-camara', 'memory', 658, 'Eco da passagem')],
   },
   jazigos: {
     id: 'jazigos', name: 'Jazigos', ambience: 'celeste',
@@ -84,6 +103,11 @@ const MEMORIES = {
   'escuta-alameda': [caveirinha('Gato, fica de olho. A menina já perdeu o rumo uma vez. A gente anda no passo dela.')],
   'escuta-cruzeiro': [caveirinha('Aqui dá pra respirar. A gente pode voltar por este marco se o caminho apertar.')],
   'escuta-ossario': [caveirinha('Tá ouvindo, Gato? Tem eco que fica chamando pelo mesmo lugar mesmo quando a saída já abriu.')],
+  'escuta-camara': [caveirinha('Escuta, Gato. O eco já não volta sozinho. Deixamos a passagem aberta pra quem vem depois.')],
+};
+const RIFT_DIALOGUE = {
+  'fenda-entrada': [caveirinha('Fica com a menina, Gato. Eu vou ver quem prendeu o caminho atrás dessa pedra.')],
+  'fenda-espólio': [caveirinha('A língua ficou comigo. O selo tem uma argola solta. Vou alcançar e puxar daqui.')],
 };
 const PASSAGES = {
   'alameda-quiumba': [caveirinha('Acabou a briga. Deixo uma luz aqui. Quando estiver pronto, segue por ela.')],
@@ -92,6 +116,7 @@ const PASSAGES = {
   'patio-quiumba': [caveirinha('A grade já não segura você. Vai com calma. Deixa a pressa aqui.')],
   'patio-vigia': [caveirinha('Já pode descansar desse posto. Deixo a passagem aberta pra você também.')],
   'guardiao-final': [caveirinha('O portão está livre. Se você quiser deixar a guarda, eu mostro um rumo.')],
+  'camara-sombra': [caveirinha('A argola saiu. Agora o caminho tá aberto pra você também.')],
 };
 
 function readProgress(storage) {
@@ -105,11 +130,13 @@ function readProgress(storage) {
 }
 
 function save(world) {
-  const { checkpoint, cleared, secrets, listened, guided, introSeen, flame, shortcut, completed } = world;
+  const { checkpoint, cleared, secrets, listened, guided, introSeen, flame, shortcut, completed,
+    tongueUnlocked, tongueSealOpen, mastery } = world;
   try {
     world.storage?.setItem(SAVE_KEY, JSON.stringify({
       version: 1, checkpoint, cleared: [...cleared], secrets: [...secrets],
       listened: [...listened], guided: [...guided], introSeen, flame, shortcut, completed,
+      tongueUnlocked, tongueSealOpen, mastery,
     }));
   } catch {
     // A denied or full store does not block the active run.
@@ -120,6 +147,7 @@ export function createWorld(storage) {
   const saved = readProgress(storage);
   const checkpoint = Object.hasOwn(CHECKPOINTS, saved.checkpoint) ? saved.checkpoint : null;
   const cleared = new Set(Array.isArray(saved.cleared) ? saved.cleared.filter(id => Object.hasOwn(ROOMS, id)) : []);
+  if (saved.tongueUnlocked !== true) cleared.delete(RIFT_ROOM);
   const secrets = new Set(Array.isArray(saved.secrets) ? saved.secrets.filter(id => Object.hasOwn(SECRET_NAMES, id)) : []);
   const listened = new Set(Array.isArray(saved.listened) ? saved.listened.filter(id => Object.hasOwn(MEMORIES, id)) : []);
   const guided = new Set(Array.isArray(saved.guided) ? saved.guided.filter(id => Object.hasOwn(PASSAGES, id)) : []);
@@ -128,15 +156,27 @@ export function createWorld(storage) {
     storage, checkpoint, cleared, secrets, listened, guided,
     roomId: start?.roomId ?? FIRST_ROOM, spawnX: start?.spawnX ?? 138,
     introSeen: !!saved.introSeen, flame: !!saved.flame, shortcut: !!saved.shortcut, completed: !!saved.completed,
+    tongueUnlocked: saved.tongueUnlocked === true,
+    tongueSealOpen: saved.tongueUnlocked === true && saved.tongueSealOpen === true,
+    mastery: {
+      foice: readMastery(saved.mastery?.foice),
+      daga: readMastery(saved.mastery?.daga),
+      lingua: saved.tongueUnlocked === true ? readMastery(saved.mastery?.lingua) : 0,
+    },
     dialogue: !saved.introSeen && !saved.completed ? INTRO[0] : null, dialogueIndex: 0,
     dialogueScene: !saved.introSeen && !saved.completed ? 'intro' : null,
     interactHeld: false, resetHeld: false, target: null, notice: '', noticeUntil: 0, now: 0,
   };
 }
 
+function readMastery(value) {
+  return Number.isSafeInteger(value) && value > 0 ? Math.min(value, 60) : 0;
+}
+
 export function worldRoom(world) {
   const room = ROOMS[world.roomId];
-  return world.cleared.has(room.id) ? { ...room, enemies: [] } : room;
+  return world.cleared.has(room.id) || (room.id === RIFT_ROOM && world.tongueUnlocked)
+    ? { ...room, enemies: [] } : room;
 }
 
 function exitState(world, side) {
@@ -144,6 +184,7 @@ function exitState(world, side) {
   if (side === 'right' && world.roomId === 'jazigos' && !world.flame) return 'Peça ao Gato para revelar a Chama da Passagem.';
   if (side === 'right' && world.roomId === 'patio' && !world.cleared.has('patio')) return 'Derrote as presenças do Pátio para avançar.';
   if (side === 'right' && world.roomId === 'arena' && !world.cleared.has('arena')) return 'Derrote o Guardião para alcançar o portão.';
+  if (side === 'right' && world.roomId === RIFT_ROOM && !world.tongueSealOpen) return 'A trava da Câmara está presa. A língua da criatura alcança a argola.';
   return '';
 }
 
@@ -154,6 +195,7 @@ function stateOf(world, item) {
   if (item.type === 'secret') return world.secrets.has(item.id) ? 'collected' : 'hidden';
   if (item.type === 'memory') return world.listened.has(item.id) ? 'collected' : 'hidden';
   if (item.type === 'passage') return world.guided.has(item.id) ? 'collected' : 'available';
+  if (item.type === 'tongue-seal') return world.tongueSealOpen ? 'open' : 'closed';
   if (item.type === 'gate') return world.completed || world.dialogue?.crossesGate ? 'open' : 'closed';
   return 'available';
 }
@@ -201,7 +243,7 @@ function respawn(world) {
 function dialogueScript(scene) {
   if (scene === 'intro') return INTRO;
   if (scene === 'delivery') return DELIVERY;
-  return MEMORIES[scene] ?? PASSAGES[scene];
+  return MEMORIES[scene] ?? PASSAGES[scene] ?? RIFT_DIALOGUE[scene];
 }
 
 function startDialogue(world, scene) {
@@ -233,6 +275,7 @@ function nearestItem(world, player) {
   for (const item of roomObjects(world)) {
     const state = stateOf(world, item);
     if (item.type === 'story' || state === 'collected' || (item.type === 'gate' && world.completed)) continue;
+    if (item.type === 'tongue-seal' && world.tongueSealOpen) continue;
     if (item.type === 'perception' && world.flame) continue;
     const dx = Math.abs(player.x - item.x);
     const dy = Math.abs(player.y - item.y);
@@ -265,6 +308,14 @@ function useItem(world, sim, item) {
     notice(world, 'Grade aberta. Interaja para voltar ao Cruzeiro.');
   } else if (item.type === 'gate') {
     startDialogue(world, 'delivery');
+  } else if (item.type === 'rift') {
+    const transition = enter(world, RIFT_ROOM, 100);
+    if (!world.tongueUnlocked) startDialogue(world, 'fenda-entrada');
+    return transition;
+  } else if (item.type === 'tongue-seal') {
+    notice(world, world.tongueUnlocked ? 'Equipe a língua e alcance a argola com um ataque.'
+      : 'O demônio controla a única arma que alcança a argola.');
+    return;
   } else if (item.type === 'memory' || item.type === 'passage') {
     startDialogue(world, item.id);
     return;
@@ -272,8 +323,33 @@ function useItem(world, sim, item) {
   save(world);
 }
 
+function updateRift(world, sim) {
+  if (world.roomId !== RIFT_ROOM) return;
+  if (!world.tongueUnlocked && sim.events?.some(event => event.type === 'tongue-acquired')) {
+    world.tongueUnlocked = true;
+    world.cleared.add(RIFT_ROOM);
+    startDialogue(world, 'fenda-espólio');
+    save(world);
+  }
+  const { attackBox, state, weapon } = sim.player;
+  if (!world.tongueUnlocked || world.tongueSealOpen || state !== 'attack' || weapon !== 'lingua' || !attackBox) return;
+  const sealTop = FLOOR - 65;
+  const sealBottom = FLOOR - 16;
+  if (attackBox.x + attackBox.width < TONGUE_SEAL - 10 || attackBox.x > TONGUE_SEAL + 10
+    || attackBox.y + attackBox.height < sealTop || attackBox.y > sealBottom) return;
+  world.tongueSealOpen = true;
+  notice(world, 'A língua arrancou a trava. A Câmara dos Ecos está aberta.');
+  save(world);
+}
+
 export function stepWorld(world, sim, input = {}) {
   world.now += 1;
+  const mastery = sim.player.mastery;
+  if (mastery && (mastery.foice !== world.mastery.foice ||
+    mastery.daga !== world.mastery.daga || mastery.lingua !== world.mastery.lingua)) {
+    world.mastery = { ...mastery };
+    save(world);
+  }
   const pressInteract = input.pressed?.interact || (input.interact && !world.interactHeld);
   const pressReset = input.pressed?.reset || (input.reset && !world.resetHeld);
   const pressDown = input.pressed?.down || (input.down && !world.downHeld);
@@ -291,7 +367,9 @@ export function stepWorld(world, sim, input = {}) {
     return;
   }
   const room = ROOMS[world.roomId];
-  if (room.enemies.length && !world.cleared.has(room.id) && sim.cleared) {
+  updateRift(world, sim);
+  if (world.dialogue) return;
+  if (room.id !== RIFT_ROOM && room.enemies.length && !world.cleared.has(room.id) && sim.cleared) {
     world.cleared.add(room.id);
     if (room.id === 'arena') notice(world, 'Guardião vencido. Siga até o portão.');
     save(world);
@@ -311,7 +389,9 @@ export function stepWorld(world, sim, input = {}) {
     notice(world, blocked);
     return;
   }
-  return enter(world, room.exits[side], side === 'left' ? 864 : 96);
+  const destination = room.exits[side];
+  const spawnX = room.id === RIFT_ROOM && destination === 'cruzeiro' ? RIFT_ENTRANCE : side === 'left' ? 864 : 96;
+  return enter(world, destination, spawnX);
 }
 
 export function worldHud(world) {
@@ -322,6 +402,10 @@ export function worldHud(world) {
   if (world.roomId === 'arena' && !world.cleared.has('arena')) objective = 'Enfrente o Guardião.';
   if (world.roomId === 'portao') objective = 'Entregue a garota ao Anjo de luz.';
   if (world.completed) objective = 'Travessia concluída. Próximo objetivo: investigar a maldição de Joana.';
+  if (world.roomId === RIFT_ROOM) objective = world.tongueUnlocked
+    ? (world.tongueSealOpen ? 'Explore a Câmara dos Ecos ou volte ao Cruzeiro.' : 'Alcance a argola com a língua.')
+    : 'Derrube o demônio e use a finalização quando estiver rendido.';
+  if (world.roomId === CHAMBER_ROOM) objective = 'Escute o eco e volte ao Cruzeiro quando quiser.';
 
   let prompt = '';
   if (world.dialogue) prompt = 'Avançar conversa';
@@ -330,6 +414,8 @@ export function worldHud(world) {
   else if (target?.type === 'secret') prompt = 'Revelar memória com o Gato';
   else if (target?.type === 'memory') prompt = 'Escutar com o Gato';
   else if (target?.type === 'passage') prompt = 'Encaminhar a presença';
+  else if (target?.type === 'rift') prompt = 'Explorar a Fenda da Língua';
+  else if (target?.type === 'tongue-seal') prompt = 'Examinar a trava';
   else if (target?.type === 'gate') prompt = 'Acompanhar a entrega';
   else if (target?.type === 'shortcut' && world.shortcut) prompt = 'Usar atalho';
   else if (target?.id === 'grade-patio') prompt = 'Abrir grade do Cruzeiro';
@@ -343,7 +429,8 @@ export function worldHud(world) {
     notice: world.now < world.noticeUntil ? world.notice : '',
     flames: Number(world.flame), secrets: world.secrets.size, secretTotal: Object.keys(SECRET_NAMES).length,
     guided: world.guided.size, listened: world.listened.size,
-    escort: world.introSeen && !world.completed && world.roomId !== FIRST_ROOM && world.roomId !== 'arena',
+    escort: world.introSeen && !world.completed && ![FIRST_ROOM, 'arena', RIFT_ROOM, CHAMBER_ROOM].includes(world.roomId),
+    tongueUnlocked: world.tongueUnlocked, tongueSealOpen: world.tongueSealOpen,
     gateOpen: world.completed || !!world.dialogue?.crossesGate,
   };
 }

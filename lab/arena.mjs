@@ -1,8 +1,9 @@
 import Phaser from 'phaser';
-import { ARENA, ATTACKS, STEP_MS, createSimulation, step } from './simulation.mjs';
+import { ARENA, ATTACKS, STEP_MS, createSimulation, masteryLevel, step } from './simulation.mjs';
 import { createScenery, preloadPilotScenery } from './scenery.mjs';
 import { createActorSprites, preloadActorSprites } from './actor-sprites.mjs';
 import { createWorld, stepWorld, worldHud, worldMarkers, worldRoom } from './world.mjs';
+import { createTongueTrajectory } from './tongue-trajectory.mjs';
 
 const PALETTE = {
   ink: 0x0c1017,
@@ -43,6 +44,12 @@ const EVENT_LABELS = {
   phase: 'Guardião · segunda fase',
   'charge-ready': 'Golpe carregado · solte',
   finisher: 'Golpe de misericórdia',
+  'demon-yield': 'Aproxime-se · Mergulho + Forte',
+  'tongue-acquired': 'Língua-chicote conquistada',
+  'tongue-capture': 'Inimigo preso · Forte para arremessar',
+  'tongue-throw': 'Arremesso',
+  'tongue-finish': 'Desfecho da língua',
+  'mastery-level': 'Novo nível de maestria',
   'guard-break': 'Guarda quebrada · ataque agora',
   'guard-clash': 'Guarda fechada · Forte ou defesa perfeita',
   'perfect-dodge': 'Esquiva perfeita',
@@ -375,7 +382,7 @@ function impact(paint, effect, reduced) {
     return;
   }
   if (type === 'swing') {
-    if (attackId === 'boss-fissure') return;
+    if (attackId === 'boss-fissure' || attackId?.startsWith('l-') || attackId?.startsWith('demon-')) return;
     const fromPlayer = id === 'player';
     const dagger = weapon === 'daga' || attackId?.startsWith('d-');
     const radius = fromPlayer ? (ATTACKS[attackId]?.reach ?? 55) * 0.74 : id.startsWith('guardiao') ? 82 : 34;
@@ -457,10 +464,13 @@ export class Arena extends Phaser.Scene {
     this.geometry = { ...ARENA, platforms: room.platforms };
     this.simulation = createSimulation({
       arena: this.geometry, enemies: room.enemies, spawnX: this.entry.spawnX ?? this.world.spawnX,
-      player: { ...this.entry.player, canDoubleJump: this.world.flame, canAirDodge: this.world.flame }, campaign: true,
+      player: { ...this.entry.player, canDoubleJump: this.world.flame, canAirDodge: this.world.flame,
+        tongueUnlocked: this.world.tongueUnlocked, mastery: this.world.mastery }, campaign: true,
       style: this.entry.style,
     });
     this.inputAdapter = this.registry.get('inputAdapter');
+    this.tongueTrajectory = createTongueTrajectory(Phaser);
+    this.tongueStroke = { start: { x: 0, y: 0 }, tip: { x: 0, y: 0 } };
     this.remainder = 0;
     this.lowVisuals = Boolean(this.registry.get('lowVisuals'));
     this.domHud = Boolean(this.registry.get('domHud'));
@@ -470,6 +480,7 @@ export class Arena extends Phaser.Scene {
     this.gaitTick = 0;
     this.cameraImpulse = 0;
     this.finisherUntil = 0;
+    this.harvest = null;
     this.finishBars = [9, ARENA.height - 9].map((y) =>
       this.add.rectangle(ARENA.width / 2, y, ARENA.width + 32, 18, 0x11101a, 0.92)
         .setDepth(7).setVisible(false));
@@ -636,17 +647,23 @@ export class Arena extends Phaser.Scene {
       this.trace = [];
       this.cameraImpulse = 0;
       this.finisherUntil = 0;
+      this.harvest = null;
       this.landing = null;
       this.resetCat();
       return;
     }
     if (EVENT_LABELS[event.type]) {
-      this.statusText = EVENT_LABELS[event.type];
+      this.statusText = event.type === 'phase' && event.id === 'demonio-da-fenda'
+        ? 'Demônio da Fenda · segunda fase' : EVENT_LABELS[event.type];
       this.statusUntil = tick + 72;
     }
-    if (event.type === 'finisher') {
+    if (['finisher', 'tongue-acquired', 'tongue-finish'].includes(event.type)) {
       this.finisherUntil = this.visualTick + 22;
       this.cameraImpulse = Math.max(this.cameraImpulse, 0.023);
+    }
+    if (event.type === 'tongue-acquired') {
+      const target = enemies.find(enemy => enemy.id === event.targetId);
+      if (target) this.harvest = { x: target.x, y: target.y - 43, born: this.visualTick };
     }
     if (event.type === 'hit' && event.absorbed) {
       this.statusText = 'Armadura · use um golpe forte ou espere a abertura';
@@ -697,6 +714,9 @@ export class Arena extends Phaser.Scene {
       land: [125, 53, 0.07, 'triangle', 0.008 + clamp01((speed ?? 8) / 13) * 0.023],
       hurt: [105, 62, 0.17, 'sawtooth', 0.027],
       phase: [103, 143, 0.25, 'triangle', 0.034],
+      'tongue-capture': [520, 210, 0.12, 'triangle', 0.025],
+      'tongue-throw': [175, 70, 0.15, 'triangle', 0.042],
+      'tongue-acquired': [297, 520, 0.26, 'sine', 0.037],
       victory: [332, 497, 0.28, 'sine', 0.042],
     };
     const tone = tones[type];
@@ -785,6 +805,7 @@ export class Arena extends Phaser.Scene {
       circle(this.effectPaint, PALETTE.gold, player.x + player.facing * 24, player.y - 37,
         3 + readiness * 6, 0.55 + readiness * 0.4);
     }
+    this.renderTongue(player, enemies);
     for (const effect of this.effects) impact(this.effectPaint, effect, reduced || this.lowVisuals);
     this.renderMarkers();
     this.renderDebug();
@@ -794,6 +815,46 @@ export class Arena extends Phaser.Scene {
       : outcome === 'lost' ? 'Treino interrompido · use Reiniciar para tentar de novo'
         : tick < this.statusUntil ? this.statusText : '';
     this.notice.setText(message).setVisible(Boolean(message));
+  }
+
+  renderTongue(player, enemies) {
+    const draw = (actor, box, target, warning, captive) => {
+      const stroke = this.tongueStroke;
+      const hand = actor === player ? this.actorSprites.anchorFor?.(actor, 'whip') : null;
+      stroke.start.x = hand?.x ?? actor.x + actor.facing * (actor === player ? 10 : 13);
+      stroke.start.y = hand?.y ?? actor.y - (actor === player ? 34 : 46);
+      stroke.tip.x = target ? target.x : box.x + (actor.facing > 0 ? box.width : 0);
+      stroke.tip.y = target ? target.y - target.h * 0.5 : box.y + box.height * 0.5;
+      if (warning) stroke.tip.x = stroke.start.x + actor.facing * 21;
+      stroke.bend = captive ? 7 : warning ? 8 : -11;
+      stroke.alpha = warning ? 0.58 : 0.96;
+      stroke.width = warning ? 2 : 4;
+      stroke.color = actor === player ? 0xf68d8d : 0xd46256;
+      this.tongueTrajectory.draw(this.effectPaint, stroke);
+    };
+    const age = this.visualTick - (this.harvest?.born ?? -30);
+    if (age >= 0 && age < 16) {
+      const stroke = this.tongueStroke;
+      stroke.start.x = player.x + player.facing * 15;
+      stroke.start.y = player.y - 33;
+      stroke.tip.x = Phaser.Math.Linear(this.harvest.x, stroke.start.x, age / 16);
+      stroke.tip.y = Phaser.Math.Linear(this.harvest.y, stroke.start.y, age / 16);
+      stroke.bend = -5 - age * 0.3;
+      stroke.alpha = 1 - age / 24;
+      stroke.width = 5;
+      stroke.color = 0xf68d8d;
+      this.tongueTrajectory.draw(this.effectPaint, stroke);
+      return;
+    }
+    if (player.weapon === 'lingua') {
+      const captive = enemies.find(enemy => enemy.id === player.grabbedEnemyId);
+      if (captive || player.attackBox) draw(player, player.attackBox, captive, false, Boolean(captive));
+    }
+    for (const enemy of enemies) {
+      if (enemy.kind !== 'demonio' || !enemy.attackBox || !['demon-lash', 'demon-sweep'].includes(enemy.attackId)) continue;
+      const warning = enemy.state === 'telegraph';
+      if (warning || !this.actorSprites.hasEmbeddedSwing(enemy)) draw(enemy, enemy.attackBox, null, warning, false);
+    }
   }
 
   renderMarkers() {
@@ -806,9 +867,13 @@ export class Arena extends Phaser.Scene {
     paint.clear();
     for (const { type, x, y, state } of markers) {
       if (state === 'collected') continue;
+      if (type === 'tongue-seal' && state === 'open') continue;
       const color = ['locked', 'closed'].includes(state) ? 0x9c6c71
         : type === 'perception' ? 0xf2c88a : PALETTE.mint;
-      if (type === 'exit' || type === 'gate') {
+      if (type === 'tongue-seal' && state !== 'open') {
+        paint.lineStyle(3, 0xd69264, 0.95).strokeCircle(x, y - 43, 9);
+        line(paint, 0xdeb486, 2, [x - 7, y - 49, x, y - 64, x + 7, y - 49], 0.92);
+      } else if (type === 'exit' || type === 'gate' || type === 'rift') {
         rect(paint, PALETTE.ink, x - 10, y - 78, 20, 78, 0.55);
         rect(paint, color, x - 1, y - 72, 2, 52, 0.75);
         rect(paint, color, x - 7, y - 72, 14, 2, 0.75);
@@ -845,6 +910,7 @@ export class Arena extends Phaser.Scene {
     const enemy = enemies.find(({ state }) => state !== 'dead') ?? enemies.at(-1);
     const hud = {
       weapon: player.weapon,
+      mastery: masteryLevel(player.mastery[player.weapon]),
       hp: player.hp,
       maxHp: player.maxHp,
       enemyHp: enemy?.hp ?? 0,
@@ -852,7 +918,8 @@ export class Arena extends Phaser.Scene {
       enemyKind: enemy?.kind ?? '',
       combo: player.combo,
       style: { rank, score, bestRank },
-      guard: enemy?.guardEnabled && enemy.state !== 'dead' ? (enemy.guardOpenTicks > 0 ? 'open' : 'closed') : null,
+      guard: enemy?.state === 'yield' ? 'yield' : enemy?.guardEnabled && enemy.state !== 'dead'
+        ? (enemy.guardOpenTicks > 0 ? 'open' : 'closed') : null,
       message: tick < this.statusUntil ? this.statusText : '',
       outcome,
       enemyName: enemy?.name,
@@ -881,5 +948,5 @@ function meter(paint, x, fraction, color) {
 }
 
 function weaponName(weapon) {
-  return weapon === 'daga' ? 'Daga' : 'Foice';
+  return weapon === 'lingua' ? 'Língua-chicote' : weapon === 'daga' ? 'Daga' : 'Foice';
 }

@@ -1,0 +1,253 @@
+{
+  "frames": {
+    "demonio-idle": {
+      "frame": {
+        "x": 2,
+        "y": 2,
+        "w": 208,
+        "h": 112
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 208,
+        "h": 112
+      },
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 208,
+        "h": 112
+      }
+    },
+    "demonio-walk": {
+      "frame": {
+        "x": 212,
+        "y": 2,
+        "w": 208,
+        "h": 112
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 208,
+        "h": 112
+      },
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 208,
+        "h": 112
+      }
+    },
+    "demonio-lash-prepare": {
+      "frame": {
+        "x": 422,
+        "y": 2,
+        "w": 208,
+        "h": 112
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 208,
+        "h": 112
+      },
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 208,
+        "h": 112
+      }
+    },
+    "demonio-lash-contact": {
+      "frame": {
+        "x": 632,
+        "y": 2,
+        "w": 208,
+        "h": 112
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 208,
+        "h": 112
+      },
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 208,
+        "h": 112
+      }
+    },
+    "demonio-pounce-prepare": {
+      "frame": {
+        "x": 842,
+        "y": 2,
+        "w": 208,
+        "h": 112
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 208,
+        "h": 112
+      },
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 208,
+        "h": 112
+      }
+    },
+    "demonio-pounce-contact": {
+      "frame": {
+        "x": 1052,
+        "y": 2,
+        "w": 208,
+        "h": 112
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 208,
+        "h": 112
+      },
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 208,
+        "h": 112
+      }
+    },
+    "demonio-sweep-prepare": {
+      "frame": {
+        "x": 2,
+        "y": 116,
+        "w": 208,
+        "h": 112
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 208,
+        "h": 112
+      },
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 208,
+        "h": 112
+      }
+    },
+    "demonio-sweep-contact": {
+      "frame": {
+        "x": 212,
+        "y": 116,
+        "w": 208,
+        "h": 112
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 208,
+        "h": 112
+      },
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 208,
+        "h": 112
+      }
+    },
+    "demonio-retract": {
+      "frame": {
+        "x": 422,
+        "y": 116,
+        "w": 208,
+        "h": 112
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 208,
+        "h": 112
+      },
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 208,
+        "h": 112
+      }
+    },
+    "demonio-hurt": {
+      "frame": {
+        "x": 632,
+        "y": 116,
+        "w": 208,
+        "h": 112
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 208,
+        "h": 112
+      },
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 208,
+        "h": 112
+      }
+    },
+    "demonio-yield": {
+      "frame": {
+        "x": 842,
+        "y": 116,
+        "w": 208,
+        "h": 112
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 208,
+        "h": 112
+      },
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 208,
+        "h": 112
+      }
+    },
+    "demonio-recover": {
+      "frame": {
+        "x": 1052,
+        "y": 116,
+        "w": 208,
+        "h": 112
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 208,
+        "h": 112
+      },
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 208,
+        "h": 112
+      }
+    }
+  },
+  "meta": {
+    "image": "v6-demon.webp",
+    "format": "RGBA8888",
+    "size": {
+      "w": 1262,
+      "h": 230
+    },
+    "scale": 1
+  }
+}

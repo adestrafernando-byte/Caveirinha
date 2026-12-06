@@ -1,0 +1,185 @@
+{
+  "caveirinha": {
+    "pivot": [
+      0.5,
+      0.8125
+    ],
+    "scale": 1,
+    "clips": {
+      "idle-lingua": {
+        "frames": [
+          "cav-v6-whip-ready"
+        ]
+      },
+      "charge-lingua": {
+        "frames": [
+          "cav-v6-whip-prepare",
+          "cav-v6-whip-pull"
+        ],
+        "ticks": [
+          3,
+          23
+        ]
+      },
+      "guard-lingua": {
+        "frames": [
+          "cav-v6-whip-pull"
+        ]
+      },
+      "parry-lingua": {
+        "frames": [
+          "cav-v6-whip-strike",
+          "cav-v6-whip-ready"
+        ],
+        "ticks": [
+          3,
+          5
+        ]
+      },
+      "l-01": {
+        "frames": [
+          "cav-v6-whip-prepare",
+          "cav-v6-whip-strike",
+          "cav-v6-whip-follow",
+          "cav-v6-whip-recovered"
+        ],
+        "ticks": [
+          7,
+          4,
+          5,
+          5
+        ]
+      },
+      "l-02": {
+        "frames": [
+          "cav-v6-whip-follow",
+          "cav-v6-whip-prepare",
+          "cav-v6-whip-strike",
+          "cav-v6-whip-follow",
+          "cav-v6-whip-recovered"
+        ],
+        "ticks": [
+          5,
+          4,
+          4,
+          7,
+          5
+        ]
+      },
+      "l-03": {
+        "frames": [
+          "cav-v6-whip-air"
+        ],
+        "ticks": [
+          21
+        ]
+      },
+      "l-04": {
+        "frames": [
+          "cav-v6-whip-pull",
+          "cav-v6-whip-strike",
+          "cav-v6-whip-pull",
+          "cav-v6-whip-ready"
+        ],
+        "ticks": [
+          10,
+          5,
+          8,
+          5
+        ]
+      },
+      "l-05": {
+        "frames": [
+          "cav-v6-whip-pull",
+          "cav-v6-whip-throw",
+          "cav-v6-whip-follow",
+          "cav-v6-whip-recovered"
+        ],
+        "ticks": [
+          6,
+          4,
+          7,
+          7
+        ]
+      },
+      "l-06": {
+        "frames": [
+          "cav-v6-whip-pull",
+          "cav-v6-whip-throw",
+          "cav-v6-whip-follow",
+          "cav-v6-whip-ready"
+        ],
+        "ticks": [
+          8,
+          4,
+          6,
+          8
+        ]
+      },
+      "l-07": {
+        "frames": [
+          "cav-v6-whip-prepare",
+          "cav-v6-whip-strike",
+          "cav-v6-whip-follow",
+          "cav-v6-whip-recovered"
+        ],
+        "ticks": [
+          6,
+          4,
+          6,
+          6
+        ]
+      }
+    },
+    "anchors": {
+      "cav-v6-whip-ready": {
+        "whip": [
+          3,
+          -32
+        ]
+      },
+      "cav-v6-whip-prepare": {
+        "whip": [
+          0,
+          -37
+        ]
+      },
+      "cav-v6-whip-strike": {
+        "whip": [
+          12,
+          -39
+        ]
+      },
+      "cav-v6-whip-follow": {
+        "whip": [
+          14,
+          -24
+        ]
+      },
+      "cav-v6-whip-air": {
+        "whip": [
+          10,
+          -31
+        ]
+      },
+      "cav-v6-whip-pull": {
+        "whip": [
+          4,
+          -32
+        ]
+      },
+      "cav-v6-whip-throw": {
+        "whip": [
+          21,
+          -52
+        ]
+      },
+      "cav-v6-whip-recovered": {
+        "whip": [
+          3,
+          -32
+        ]
+      }
+    }
+  }
+}

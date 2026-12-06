@@ -1,4 +1,4 @@
-import { inputWindow, transferStrike } from './combat-routes.mjs'
+import { inputWindow, isAirStrike, nextWeapon, transferStrike } from './combat-routes.mjs'
 
 // Deterministic 60 Hz simulation independent of the renderer.
 export const STEP_MS = 1000 / 60
@@ -89,11 +89,40 @@ export const ATTACKS = {
     name: 'Desfecho de daga', startup: 5, active: 3, recovery: 12, damage: 9,
     reach: 37, top: -45, bottom: 3, recoil: 2.8, weight: 'medium', finisher: true,
   },
+  'l-01': {
+    name: 'Talho de língua', startup: 7, active: 4, recovery: 10, damage: 9,
+    reach: 133, top: -38, bottom: -8, recoil: 1.6, cancel: [3, 8], next: 'l-02',
+  },
+  'l-02': {
+    name: 'Rebate', startup: 9, active: 4, recovery: 12, damage: 11,
+    reach: 147, top: -52, bottom: 1, recoil: 3.5, dodge: [5, 9], weight: 'medium',
+  },
+  'l-03': {
+    name: 'Chicote aéreo', startup: 7, active: 4, recovery: 10, damage: 9,
+    reach: 123, top: -38, bottom: 17, recoil: 1.4, sustain: true,
+  },
+  'l-04': {
+    name: 'Laço', startup: 10, active: 5, recovery: 13, damage: 11,
+    reach: 145, top: -46, bottom: 4, recoil: 2, weight: 'heavy', capture: true, cancel: [3, 11],
+  },
+  'l-05': {
+    name: 'Arremesso', startup: 6, active: 4, recovery: 14,
+    reach: 90, top: -45, bottom: 4, weight: 'heavy', throw: true,
+  },
+  'l-06': {
+    name: 'Desfecho da língua', startup: 8, active: 4, recovery: 14,
+    reach: 85, top: -58, bottom: 2, weight: 'heavy', finisher: true,
+  },
+  'l-07': {
+    name: 'Contra de língua', startup: 6, active: 4, recovery: 12, damage: 15,
+    reach: 143, top: -48, bottom: 5, recoil: 3.2, counter: true, weight: 'medium',
+  },
 }
 
 export const WEAPONS = {
   foice: { heavy: 'f-08', airHeavy: 'f-06', finish: 'f-10', chargeMin: 14, chargeMax: 30, maxPower: 1.60, weight: 'heavy' },
   daga: { heavy: 'd-06', airHeavy: 'd-07', finish: 'd-08', chargeMin: 10, chargeMax: 22, maxPower: 1.42, weight: 'medium' },
+  lingua: { heavy: 'l-04', airHeavy: 'l-03', finish: 'l-06', chargeMin: 12, chargeMax: 26, maxPower: 1.35, weight: 'heavy' },
 }
 
 const MOTION = {
@@ -141,7 +170,16 @@ const ENEMY_MOVES = {
     warning: 37, active: 9, recovery: 34, reach: 150, top: -23, bottom: 4,
     damage: 24, speed: 0, unblockable: true,
   },
+  'demon-lash': { warning: 35, active: 7, recovery: 31, reach: 145, top: -55, bottom: 1, damage: 16, speed: 0 },
+  'demon-pounce': { warning: 28, active: 10, recovery: 30, reach: 78, top: -68, bottom: 3, damage: 21, speed: 7 },
+  'demon-sweep': {
+    warning: 37, active: 8, recovery: 31, reach: 135, top: -22, bottom: 4,
+    damage: 20, speed: 0, unblockable: true,
+  },
 }
+
+const TONGUE_HOLD_TICKS = 90
+const MINOR_FOES = new Set(['quiumba', 'sombra'])
 
 const bufferedActions = ['jump', 'attack', 'heavy', 'dodge', 'guard', 'swap']
 const approach = (value, target, amount) =>
@@ -159,7 +197,7 @@ function actor(x, y, w, h, hp, facing) {
 function enemy({ id, kind, x, y, width, height, hp, facing, guardEnabled = kind === 'golem' }, floor) {
   return {
     ...actor(x, y ?? floor, width, height, hp, facing ?? -1),
-    id, kind, cooldown: 0, pattern: 0, phase: 1,
+    id, kind, cooldown: 0, pattern: 0, phase: 1, dodgeReads: 0,
     guardEnabled, guardOpenTicks: 0,
     hitPlayer: false, unblockable: false, sustainCount: 0, hurtTicks: 9,
   }
@@ -196,13 +234,34 @@ function setStyleScore(sim, amount) {
 function awardStyle(sim, enemy, name, points, method = false, variation = '') {
   const { style } = sim
   const entry = JSON.stringify([enemy.id, name, variation])
-  if (style.rewards.includes(entry)) return
+  if (style.rewards.includes(entry)) return false
   style.rewards.push(entry)
   const acts = method ? style.methods : style.moves
   if (!acts.includes(name)) acts.push(name)
   style.variety = style.moves.length
   style.techniques = style.methods.length
   setStyleScore(sim, points)
+  return true
+}
+
+export function masteryLevel(xp) {
+  return xp >= 40 ? 3 : xp >= 18 ? 2 : 1
+}
+
+function initialMastery(progress) {
+  return Object.fromEntries(Object.keys(WEAPONS).map((weapon) => {
+    const xp = progress?.[weapon]
+    return [weapon, Number.isFinite(xp) ? limit(Math.floor(xp), 0, 60) : 0]
+  }))
+}
+
+function grantMastery(sim, amount) {
+  const { player } = sim
+  const { weapon, mastery } = player
+  const previous = masteryLevel(mastery[weapon])
+  mastery[weapon] = Math.min(60, mastery[weapon] + amount)
+  const level = masteryLevel(mastery[weapon])
+  if (level > previous) event(sim, 'mastery-level', player, { weapon, level, xp: mastery[weapon] })
 }
 
 export function createSimulation(options = {}) {
@@ -212,7 +271,9 @@ export function createSimulation(options = {}) {
   } = options
   const arena = { ...ARENA, ...geometry }
   const maxHp = progress.maxHp ?? 100
-  const weapon = Object.hasOwn(WEAPONS, progress.weapon) ? progress.weapon : 'foice'
+  const tongueUnlocked = Boolean(progress.tongueUnlocked)
+  const weapon = Object.hasOwn(WEAPONS, progress.weapon) && (progress.weapon !== 'lingua' || tongueUnlocked)
+    ? progress.weapon : 'foice'
   return {
     arena, campaign, cleared: false, options, style: combatStyle(style),
     tick: 0,
@@ -221,6 +282,8 @@ export function createSimulation(options = {}) {
       hp: limit(progress.hp ?? maxHp, 0, maxHp),
       weapon, previousWeapon: weapon, combo: 0, comboTicks: 0, parryWindow: 0,
       canDoubleJump: progress.canDoubleJump ?? true, finisherTarget: null,
+      tongueUnlocked, grabbedEnemyId: null, tongueHoldTicks: 0,
+      mastery: initialMastery(progress.mastery),
       canAirDodge: progress.canAirDodge ?? !campaign, airDodge: false, airDodgeUsed: false,
       chargeTicks: 0, chargeRatio: 0, charged: false, attackPower: 1,
       invulnerable: 0, dodgeDirection: 1, coyote: 0, jumps: 0, boostJump: false, jumpAge: 0,
@@ -360,7 +423,7 @@ function isFree(player) {
 function startAttack(player, id, power = 1) {
   setState(player, 'attack')
   player.attackId = id
-  player.attackPower = power
+  player.attackPower = power * (1 + (masteryLevel(player.mastery[player.weapon]) - 1) * 0.04)
   player.charged = power > 1
   player.finisherTarget = null
   player.chargeTicks = 0
@@ -378,6 +441,10 @@ function startAttack(player, id, power = 1) {
 }
 
 function basicAttack(player, command) {
+  if (player.weapon === 'lingua') {
+    if (!player.grounded) return 'l-03'
+    return player.counterTicks > 0 ? 'l-07' : 'l-01'
+  }
   if (player.counterTicks > 0 && player.grounded) return player.weapon === 'foice' ? 'f-07' : 'd-05'
   if (player.weapon === 'daga') {
     if (!player.grounded) return command.down ? 'd-07' : 'd-03'
@@ -436,13 +503,81 @@ function tickCharge(sim, input) {
 function tryFinisher(sim, move) {
   const { player } = sim
   const box = hitBox(player, ATTACKS[move])
-  const target = sim.enemies.find((enemy) => enemy.grounded && enemy.state === 'hurt'
-    && (enemy.kind === 'quiumba' || enemy.kind === 'sombra') && enemy.hp > 0
-    && enemy.hp <= enemy.maxHp * 0.25 && overlaps(box, bodyBox(enemy)))
+  const target = sim.enemies.find((enemy) => enemy.hp > 0 && overlaps(box, bodyBox(enemy))
+    && (enemy.state === 'yield' || (player.weapon !== 'lingua' && enemy.grounded
+      && enemy.state === 'hurt' && MINOR_FOES.has(enemy.kind) && enemy.hp <= enemy.maxHp * 0.25)))
   if (!target) return false
   startAttack(player, move)
   player.finisherTarget = target.id
   return true
+}
+
+function grabbedEnemy(sim) {
+  const { grabbedEnemyId } = sim.player
+  return sim.enemies.find((enemy) => enemy.id === grabbedEnemyId && enemy.state === 'grabbed')
+}
+
+function releaseTongue(sim) {
+  const { player } = sim
+  const enemy = grabbedEnemy(sim)
+  if (enemy) {
+    setState(enemy, 'hurt')
+    enemy.hurtTicks = 13
+    enemy.vy = 1
+  }
+  player.grabbedEnemyId = null
+  player.tongueHoldTicks = 0
+  return enemy
+}
+
+function followTongue(sim) {
+  const { player, arena } = sim
+  if (!player.grabbedEnemyId) return
+  const enemy = grabbedEnemy(sim)
+  player.tongueHoldTicks -= 1
+  if (!enemy || (player.tongueHoldTicks <= 0 && !['l-05', 'l-06'].includes(player.attackId))) {
+    releaseTongue(sim)
+    return
+  }
+  enemy.x = limit(player.x + player.facing * 39, arena.left + enemy.w / 2, arena.right - enemy.w / 2)
+  enemy.y = player.y - 11
+  enemy.facing = -player.facing
+  enemy.grounded = false
+}
+
+function captureTongue(sim, enemy) {
+  const { player } = sim
+  if (player.grabbedEnemyId || !MINOR_FOES.has(enemy.kind) || enemy.state === 'thrown') return false
+  setState(enemy, 'grabbed')
+  enemy.vx = 0
+  enemy.vy = 0
+  player.grabbedEnemyId = enemy.id
+  player.tongueHoldTicks = TONGUE_HOLD_TICKS
+  player.attackHits.add(enemy.id)
+  player.attackLanded = true
+  sim.hitstop = Math.max(sim.hitstop, 3)
+  event(sim, 'tongue-capture', enemy, { attackId: player.attackId, targetId: enemy.id })
+  if (awardStyle(sim, enemy, 'capture', 6, true)) grantMastery(sim, 2)
+  followTongue(sim)
+  return true
+}
+
+function throwTongue(sim) {
+  const { player } = sim
+  const enemy = releaseTongue(sim)
+  if (!enemy) return
+  setState(enemy, 'thrown')
+  const damage = Math.min(enemy.hp, 12)
+  enemy.throwFatal = damage === enemy.hp
+  enemy.hp = Math.max(1, enemy.hp - damage)
+  enemy.throwHitIds = new Set()
+  enemy.vx = player.facing * 11
+  enemy.vy = -6
+  enemy.grounded = false
+  player.attackLanded = true
+  sim.hitstop = Math.max(sim.hitstop, 3)
+  event(sim, 'tongue-throw', enemy, { attackId: player.attackId, targetId: enemy.id, damage })
+  if (awardStyle(sim, enemy, 'throw', 8, true)) grantMastery(sim, 2)
 }
 
 function jump(sim, pursuit) {
@@ -462,9 +597,10 @@ function jump(sim, pursuit) {
 
 function swap(sim, strike) {
   const player = sim.player
+  releaseTongue(sim)
   setState(player, 'swap')
   player.previousWeapon = player.weapon
-  player.weapon = player.weapon === 'foice' ? 'daga' : 'foice'
+  player.weapon = nextWeapon(player)
   player.queuedSwapStrike = strike
   if (strike && !player.grounded) player.airChainSwap = true
   if (!strike) player.counterTicks = 0
@@ -495,8 +631,7 @@ function updatePlayerState(sim, input, direction) {
     if (player.queuedSwapStrike) {
       const strike = player.queuedSwapStrike
       player.queuedSwapStrike = null
-      const isAirStrike = strike === 'd-03' || strike === 'f-05'
-      startAttack(player, isAirStrike === !player.grounded ? strike : basicAttack(player, {}))
+      startAttack(player, isAirStrike(strike) === !player.grounded ? strike : basicAttack(player, {}))
       return
     }
   }
@@ -549,6 +684,13 @@ function updatePlayerState(sim, input, direction) {
     delete sim.buffered.heavy
     delete sim.buffered.attack
     const weapon = WEAPONS[player.weapon]
+    const captive = grabbedEnemy(sim)
+    if (captive) {
+      const finish = command.down && captive.hp <= captive.maxHp * 0.35
+      startAttack(player, finish ? 'l-06' : 'l-05')
+      if (finish) player.finisherTarget = captive.id
+      return
+    }
     if (command.down && player.grounded && tryFinisher(sim, weapon.finish)) return
     if (player.grounded && input.heavy) beginCharge(sim)
     else startAttack(player, player.grounded ? weapon.heavy : weapon.airHeavy)
@@ -633,10 +775,18 @@ function movePlayer(sim, input, direction) {
   }
 }
 
-function enemyMove(enemy) {
+function enemyMove(enemy, player) {
   if (enemy.kind === 'quiumba') return 'q-lunge'
   if (enemy.kind === 'sombra') return 'shadow-rush'
   if (enemy.kind === 'golem') return enemy.pattern % 2 ? 'golem-check' : 'golem-slam'
+  if (enemy.kind === 'demonio') {
+    if (enemy.phase === 2 && enemy.dodgeReads >= 2) return 'demon-sweep'
+    if (enemy.phase === 2 && player && enemy.pattern % 3 === 2
+      && Math.abs(player.x - enemy.x) > 103) return 'demon-pounce'
+    const sequence = enemy.phase === 1 ? ['demon-lash', 'demon-pounce', 'demon-sweep']
+      : ['demon-sweep', 'demon-pounce', 'demon-lash', 'demon-pounce']
+    return sequence[enemy.pattern % sequence.length]
+  }
   const sequence = enemy.phase === 1
     ? ['boss-sweep', 'boss-charge', 'boss-fissure']
     : ['boss-fissure', 'boss-charge', 'boss-sweep', 'boss-sweep']
@@ -654,6 +804,7 @@ function beginEnemyAttack(sim, enemy, id) {
   enemy.hitPlayer = false
   enemy.vx = 0
   enemy.pattern += 1
+  if (id === 'demon-sweep') enemy.dodgeReads = 0
   event(sim, 'telegraph', enemy, { attackId: id, unblockable: enemy.unblockable })
 }
 
@@ -663,13 +814,50 @@ function keepEnemyAttack(enemy, state) {
   enemy.attackId = id
 }
 
+function resolveThrown(sim, projectile) {
+  for (const target of sim.enemies) {
+    if (target === projectile || !target.hp || !MINOR_FOES.has(target.kind) ||
+      ['grabbed', 'thrown', 'yield'].includes(target.state) || projectile.throwHitIds.has(target.id)
+      || !overlaps(bodyBox(projectile), bodyBox(target))) continue
+    projectile.throwHitIds.add(target.id)
+    const damage = Math.min(target.hp, 8)
+    target.hp -= damage
+    event(sim, 'hit', target, { attackId: 'l-05', damage, weight: 'heavy', reaction: 'throw' })
+    if (!target.hp) {
+      setState(target, 'dead')
+      event(sim, 'defeat', target)
+    } else {
+      setState(target, 'hurt')
+      target.hurtTicks = 14
+      target.vx = projectile.vx * 0.35
+    }
+  }
+  if (projectile.grounded || projectile.stateTick >= 28) {
+    if (projectile.throwFatal) {
+      projectile.hp = 0
+      setState(projectile, 'dead')
+      event(sim, 'defeat', projectile)
+    } else {
+      setState(projectile, 'hurt')
+      projectile.hurtTicks = 16
+    }
+    projectile.throwHitIds = null
+  }
+}
+
 function updateEnemy(sim, enemy, guardiaoAwake) {
-  if (enemy.state === 'dead') return
+  if (['dead', 'yield', 'grabbed'].includes(enemy.state)) return
   const previousX = enemy.x
   const { player } = sim
   enemy.stateTick += 1
   enemy.cooldown = Math.max(0, enemy.cooldown - 1)
   enemy.guardOpenTicks = Math.max(0, enemy.guardOpenTicks - 1)
+  if (enemy.state === 'thrown') {
+    enemy.vy = Math.min(enemy.vy + MOTION.gravity, MOTION.maxFall)
+    moveActor(enemy, sim.arena)
+    resolveThrown(sim, enemy)
+    return
+  }
   const move = ENEMY_MOVES[enemy.attackId]
   if (enemy.state === 'telegraph' && enemy.stateTick >= warningTicks(enemy, move)) {
     keepEnemyAttack(enemy, 'attack')
@@ -688,17 +876,18 @@ function updateEnemy(sim, enemy, guardiaoAwake) {
     case 'idle':
     case 'walk': {
       const dx = player.x - enemy.x
-      const candidate = enemyMove(enemy)
+      const candidate = enemyMove(enemy, player)
       const next = ENEMY_MOVES[candidate]
       const awake = enemy.kind !== 'guardiao' || guardiaoAwake
-      const canReach = Math.abs(dx) < next.reach + (candidate === 'boss-charge' ? 42 : 6)
+      const canReach = Math.abs(dx) < next.reach
+        + (candidate === 'boss-charge' || candidate === 'demon-pounce' ? 42 : 6)
       const nearHeight = Math.abs(player.y - enemy.y) < 50
       enemy.facing = Math.sign(dx) || enemy.facing
       if (awake && canReach && nearHeight && enemy.cooldown === 0) {
         beginEnemyAttack(sim, enemy, candidate)
       } else if (awake && !canReach) {
         if (enemy.state !== 'walk') setState(enemy, 'walk')
-        const pace = { quiumba: 2.25, sombra: 2.9, golem: 1.25 }
+        const pace = { quiumba: 2.25, sombra: 2.9, golem: 1.25, demonio: 1.95 }
         const speed = pace[enemy.kind] ?? (enemy.phase === 2 ? 2.45 : 1.8)
         enemy.vx = speed * enemy.facing
       } else {
@@ -756,45 +945,68 @@ function resolveGuard(sim, enemy) {
 
 function damageEnemy(sim, enemy, move) {
   const { player } = sim
+  if (enemy.state === 'yield' && !move.finisher) return
+  if (move.capture && captureTongue(sim, enemy)) return
   const guardWasClosed = enemy.guardEnabled && enemy.guardOpenTicks === 0
   if (resolveGuard(sim, enemy)) return
   player.attackLanded = true
   player.combo += 1
   player.comboTicks = 72
   const weight = move.weight ?? 'light'
-  const braced = (enemy.kind === 'guardiao' || (enemy.kind === 'golem' && !enemy.guardOpenTicks))
+  const braced = (enemy.kind === 'guardiao' || enemy.kind === 'demonio'
+    || (enemy.kind === 'golem' && !enemy.guardOpenTicks))
     && (enemy.state === 'telegraph' || enemy.state === 'attack')
   const absorbed = braced && weight !== 'heavy' && !move.counter
   const damage = move.finisher ? enemy.hp
     : Math.max(1, Math.round(move.damage * player.attackPower * (absorbed ? 0.45 : 1)))
   enemy.hp = Math.max(0, enemy.hp - damage)
-  const launched = enemy.hp > 0 && (enemy.kind === 'quiumba' || enemy.kind === 'sombra') && move.launch && enemy.grounded
+  const launched = enemy.hp > 0 && MINOR_FOES.has(enemy.kind) && move.launch && enemy.grounded
   if (launched) player.launchedTarget = true
   const reaction = launched ? 'launch' : move.finisher ? 'finish' : move.dive ? 'slam' : move.counter ? 'counter' : weight
   const pause = move.finisher || move.counter || player.charged ? 4 : weight === 'heavy' ? 3 : 2
   sim.hitstop = Math.max(sim.hitstop, pause)
-  awardStyle(sim, enemy, player.attackId, 4)
+  if (awardStyle(sim, enemy, player.attackId, 4)) grantMastery(sim, 2)
   if (!player.grounded || move.dive) awardStyle(sim, enemy, 'aerial', 5, true)
-  if (player.charged) awardStyle(sim, enemy, 'charged', 7, true)
-  if (move.counter) awardStyle(sim, enemy, 'counter', 7, true)
+  if (player.charged && awardStyle(sim, enemy, 'charged', 7, true)) grantMastery(sim, 2)
+  if (move.counter && awardStyle(sim, enemy, 'counter', 7, true)) grantMastery(sim, 2)
   if (move.finisher) {
-    awardStyle(sim, enemy, 'finisher', 8, true)
+    if (awardStyle(sim, enemy, 'finisher', 8, true)) grantMastery(sim, 2)
     event(sim, 'finisher', enemy, { attackId: player.attackId })
+    if (player.attackId === 'l-06' && enemy.id === player.grabbedEnemyId) {
+      releaseTongue(sim)
+      event(sim, 'tongue-finish', enemy, { attackId: player.attackId, targetId: enemy.id })
+    }
   }
   event(sim, 'hit', enemy, {
     attackId: player.attackId, damage, combo: player.combo, weight, charged: player.charged, absorbed,
     launched: Boolean(launched), reaction,
   })
   if (!enemy.hp) {
+    if (enemy.kind === 'demonio' && !move.finisher) {
+      enemy.hp = 1
+      setState(enemy, 'yield')
+      enemy.vx = 0
+      enemy.vy = 0
+      event(sim, 'demon-yield', enemy)
+      return
+    }
+    if (enemy.id === player.grabbedEnemyId) releaseTongue(sim)
     setState(enemy, 'dead')
     event(sim, 'defeat', enemy)
+    if (enemy.kind === 'demonio' && !player.tongueUnlocked) {
+      player.tongueUnlocked = true
+      player.previousWeapon = player.weapon
+      player.weapon = 'lingua'
+      event(sim, 'tongue-acquired', player, { targetId: enemy.id, weapon: player.weapon })
+    }
     return
   }
-  if (enemy.kind === 'guardiao') {
+  if (enemy.state === 'grabbed' || enemy.state === 'thrown') return
+  if (enemy.kind === 'guardiao' || enemy.kind === 'demonio') {
     if (enemy.phase === 1 && enemy.hp * 2 <= enemy.maxHp) {
       enemy.phase = 2
       enemy.pattern = 0
-      enemy.guardEnabled = true
+      if (enemy.kind === 'guardiao') enemy.guardEnabled = true
       event(sim, 'phase', enemy, { phase: 2 })
     }
     if ((move.counter || (player.charged && weight === 'heavy'))
@@ -834,9 +1046,15 @@ function resolvePlayerAttack(sim, previousX, landed) {
       event(sim, 'swing', player, { attackId: player.attackId, weight: move.weight ?? 'light', charged: player.charged })
     }
     player.attackBox = hitBox(player, move, previousX)
+    if (move.throw) {
+      if (player.stateTick === move.startup) throwTongue(sim)
+      return
+    }
     for (const enemy of sim.enemies) {
       if (move.finisher && enemy.id !== player.finisherTarget) continue
-      if (enemy.hp && !player.attackHits.has(enemy.id) && overlaps(player.attackBox, bodyBox(enemy))) {
+      const capturedFinisher = move.finisher && player.grabbedEnemyId === enemy.id
+      if (enemy.hp && !player.attackHits.has(enemy.id)
+        && (capturedFinisher || overlaps(player.attackBox, bodyBox(enemy)))) {
         damageEnemy(sim, enemy, move)
       }
     }
@@ -872,6 +1090,7 @@ function damagePlayer(sim, enemy, move) {
     return
   }
   player.hp = Math.max(0, player.hp - move.damage)
+  releaseTongue(sim)
   player.attackHits.clear()
   player.counterTicks = 0
   player.queuedSwapStrike = null
@@ -901,6 +1120,7 @@ function resolveEnemyAttacks(sim) {
         [MOTION.dodgeFirstProtectedTick, MOTION.dodgeLastProtectedTick])
       if (dodging && !move.unblockable) {
         enemy.hitPlayer = true
+        if (enemy.kind === 'demonio') enemy.dodgeReads = Math.min(2, enemy.dodgeReads + 1)
         const perfect = sim.player.stateTick <= MOTION.dodgeLastPerfectTick
         if (perfect) {
           awardStyle(sim, enemy, 'perfect-dodge', 11, true, enemy.attackId)
@@ -942,6 +1162,7 @@ export function step(sim, input = {}) {
   player.stateTick += 1
   updatePlayerState(sim, input, direction)
   movePlayer(sim, input, direction)
+  followTongue(sim)
   const guardiaoAwake = sim.enemies.every(enemy =>
     enemy.kind !== 'quiumba' || enemy.hp === 0) || player.x >= sim.arena.width * 0.7
   for (const enemy of sim.enemies) updateEnemy(sim, enemy, guardiaoAwake)

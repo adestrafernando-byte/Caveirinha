@@ -1,12 +1,14 @@
 import { DODGE_TICKS } from './simulation.mjs';
 
-const originalAssets = import.meta.glob('./assets/originals/{actors.webp,actors.json,clips.json,motion*,response*,scenes*,gait*,v4-scythe*}', {
+const originalAssets = import.meta.glob('./assets/originals/{actors.webp,actors.json,clips.json,motion*,response*,scenes*,gait*,v4-scythe*,v6-*}', {
   eager: true,
   query: '?url',
   import: 'default',
 });
 
 const atlases = [
+  { image: 'v6-demon.webp', atlas: 'v6-demon.json', clips: 'v6-demon-clips.json', key: 'v6-demon' },
+  { image: 'v6-whip.webp', atlas: 'v6-whip.json', clips: 'v6-whip-clips.json', key: 'v6-whip' },
   { image: 'v4-scythe.webp', atlas: 'v4-scythe.json', clips: 'v4-scythe-clips.json', key: 'original-v4-scythe' },
   { image: 'response.webp', atlas: 'response.json', clips: 'response-clips.json', key: 'original-response' },
   { image: 'motion.webp', atlas: 'motion.json', clips: 'motion-clips.json', key: 'original-motion' },
@@ -91,10 +93,11 @@ export function createActorSprites(scene) {
     const name = actor.kind ?? 'caveirinha';
     const elapsed = Math.max(0, actor.stateTick ?? tick);
     const weaponState = actor.weapon ? `${actor.state}-${actor.weapon}` : null;
+    const attackState = actor.attackId ? `${actor.attackId}:${actor.state}` : null;
     for (const { families, texture } of sources) {
       const family = families?.[name];
       const clips = family?.clips;
-      const clip = clips?.[actor.attackId] ?? clips?.[weaponState] ?? clips?.[actor.state];
+      const clip = clips?.[attackState] ?? clips?.[actor.attackId] ?? clips?.[weaponState] ?? clips?.[actor.state];
       const frame = frameAt(clip, elapsed);
       if (frame && texture?.has(frame)) return { texture, family, clip, frame };
     }
@@ -110,6 +113,17 @@ export function createActorSprites(scene) {
 
     hasEmbeddedSwing(actor) {
       return Boolean(selectionFor(actor, 0)?.clip?.includesSwing);
+    },
+
+    anchorFor(actor, name) {
+      const selection = selectionFor(actor, 0);
+      const anchor = selection?.family.anchors?.[selection.frame]?.[name];
+      if (!anchor) return null;
+      const scale = selection.clip?.scale ?? selection.family.scale ?? 1;
+      return {
+        x: Math.round(actor.x) + anchor[0] * scale * (actor.facing < 0 ? -1 : 1),
+        y: Math.round(actor.y) + anchor[1] * scale,
+      };
     },
 
     render(actor, tick, { landing = 0, landingAge = Infinity } = {}) {

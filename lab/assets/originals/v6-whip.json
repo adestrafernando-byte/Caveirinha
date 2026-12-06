@@ -1,0 +1,173 @@
+{
+  "frames": {
+    "cav-v6-whip-ready": {
+      "frame": {
+        "x": 2,
+        "y": 2,
+        "w": 112,
+        "h": 96
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 112,
+        "h": 96
+      },
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 112,
+        "h": 96
+      }
+    },
+    "cav-v6-whip-prepare": {
+      "frame": {
+        "x": 116,
+        "y": 2,
+        "w": 112,
+        "h": 96
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 112,
+        "h": 96
+      },
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 112,
+        "h": 96
+      }
+    },
+    "cav-v6-whip-strike": {
+      "frame": {
+        "x": 230,
+        "y": 2,
+        "w": 112,
+        "h": 96
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 112,
+        "h": 96
+      },
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 112,
+        "h": 96
+      }
+    },
+    "cav-v6-whip-follow": {
+      "frame": {
+        "x": 344,
+        "y": 2,
+        "w": 112,
+        "h": 96
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 112,
+        "h": 96
+      },
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 112,
+        "h": 96
+      }
+    },
+    "cav-v6-whip-air": {
+      "frame": {
+        "x": 2,
+        "y": 100,
+        "w": 112,
+        "h": 96
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 112,
+        "h": 96
+      },
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 112,
+        "h": 96
+      }
+    },
+    "cav-v6-whip-pull": {
+      "frame": {
+        "x": 116,
+        "y": 100,
+        "w": 112,
+        "h": 96
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 112,
+        "h": 96
+      },
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 112,
+        "h": 96
+      }
+    },
+    "cav-v6-whip-throw": {
+      "frame": {
+        "x": 230,
+        "y": 100,
+        "w": 112,
+        "h": 96
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 112,
+        "h": 96
+      },
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 112,
+        "h": 96
+      }
+    },
+    "cav-v6-whip-recovered": {
+      "frame": {
+        "x": 344,
+        "y": 100,
+        "w": 112,
+        "h": 96
+      },
+      "rotated": false,
+      "trimmed": false,
+      "sourceSize": {
+        "w": 112,
+        "h": 96
+      },
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 112,
+        "h": 96
+      }
+    }
+  },
+  "meta": {
+    "image": "v6-whip.webp",
+    "format": "RGBA8888",
+    "size": {
+      "w": 458,
+      "h": 198
+    },
+    "scale": 1
+  }
+}

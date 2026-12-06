@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ARENA, ATTACKS, DODGE_TICKS, WEAPONS, createSimulation, step } from './simulation.mjs';
+import { ARENA, ATTACKS, DODGE_TICKS, WEAPONS, createSimulation, masteryLevel, step } from './simulation.mjs';
 
 function advance(sim, frames, input = {}) {
   for (let frame = 0; frame < frames; frame += 1) step(sim, input);
@@ -491,4 +491,150 @@ test('down plus heavy targets a nearby staggered minor foe for a single finisher
   assert.equal(target.hp, 0);
   assert.equal(other.hp, 7);
   assert.equal(sim.events.filter(event => event.type === 'hit' && event.reaction === 'finish').length, 1);
+});
+
+function tongueFight(enemies) {
+  const sim = createSimulation({ campaign: true, player: { weapon: 'lingua', tongueUnlocked: true }, enemies });
+  for (const enemy of sim.enemies) enemy.cooldown = 120;
+  return sim;
+}
+
+function captureFirst(sim) {
+  step(sim, { heavy: true });
+  advance(sim, ATTACKS['l-04'].startup + 1);
+  assert.ok(sim.events.some(event => event.type === 'tongue-capture'));
+  assert.equal(sim.player.grabbedEnemyId, sim.enemies[0].id);
+  assert.equal(sim.enemies[0].state, 'grabbed');
+  advance(sim, sim.hitstop + ATTACKS['l-04'].active + ATTACKS['l-04'].recovery);
+}
+
+test('Demônio yields and keeps the encounter locked until the trophy finisher', () => {
+  const sim = createSimulation({
+    campaign: true,
+    enemies: [{ id: 'demonio-da-fenda', kind: 'demonio', x: 162, width: 50, height: 72, hp: 10 }],
+  });
+  const [demon] = sim.enemies;
+  demon.cooldown = 120;
+  step(sim, { attack: true });
+  advance(sim, ATTACKS['f-01'].startup);
+  assert.ok(sim.events.some(event => event.type === 'demon-yield'));
+  assert.equal(demon.state, 'yield');
+  assert.equal(demon.hp, 1);
+  assert.equal(sim.cleared, false);
+  assert.equal(sim.player.tongueUnlocked, false);
+  advance(sim, 35);
+  step(sim, { attack: true });
+  advance(sim, 30);
+  assert.equal(demon.state, 'yield');
+  step(sim, { down: true, heavy: true });
+  advance(sim, ATTACKS['f-10'].startup);
+  assert.equal(sim.events.filter(event => event.type === 'tongue-acquired').length, 1);
+  assert.equal(sim.player.weapon, 'lingua');
+  assert.equal(sim.player.tongueUnlocked, true);
+  assert.equal(demon.state, 'dead');
+  assert.equal(sim.cleared, true);
+});
+
+test('lashing does not equip or capture with an unearned tongue', () => {
+  const sim = createSimulation({ player: { weapon: 'lingua' }, enemies: [] });
+  assert.equal(sim.player.weapon, 'foice');
+  assert.equal(sim.player.tongueUnlocked, false);
+});
+
+test('tongue captures a minor foe and throws it forward once, hitting a second one', () => {
+  const sim = tongueFight([
+    { id: 'presa', kind: 'quiumba', x: 222, width: 36, height: 44, hp: 36 },
+    { id: 'alvo', kind: 'sombra', x: 488, width: 36, height: 44, hp: 30 },
+  ]);
+  const [captured, other] = sim.enemies;
+  captureFirst(sim);
+  other.x = sim.player.x + 128;
+  step(sim, { heavy: true });
+  advance(sim, ATTACKS['l-05'].startup);
+  assert.ok(sim.events.some(event => event.type === 'tongue-throw'));
+  assert.equal(captured.state, 'thrown');
+  assert.equal(captured.hp, 24);
+  assert.equal(sim.player.grabbedEnemyId, null);
+  const start = captured.x;
+  advance(sim, 35);
+  assert.ok(captured.x > start);
+  assert.equal(other.hp, 22);
+});
+
+test('tongue finisher requires a debilitated captive and cannot claim a bulky target', () => {
+  const sim = tongueFight([
+    { id: 'presa', kind: 'sombra', x: 210, width: 36, height: 44, hp: 30 },
+    { id: 'golem', kind: 'golem', x: 600, width: 50, height: 74, hp: 90 },
+  ]);
+  const [captive, golem] = sim.enemies;
+  captive.hp = 8;
+  captureFirst(sim);
+  step(sim, { down: true, heavy: true });
+  assert.equal(sim.player.attackId, 'l-06');
+  advance(sim, ATTACKS['l-06'].startup);
+  assert.ok(sim.events.some(event => event.type === 'tongue-finish'));
+  assert.equal(captive.hp, 0);
+  assert.equal(sim.player.grabbedEnemyId, null);
+  advance(sim, 30);
+  golem.x = sim.player.x + 72;
+  step(sim, { heavy: true });
+  advance(sim, ATTACKS['l-04'].startup + 1);
+  assert.ok(sim.events.some(event => event.type === 'guard-break'));
+  assert.equal(sim.player.grabbedEnemyId, null);
+});
+
+test('changing weapon releases a captive and the expanded arsenal cycles back to tongue', () => {
+  const sim = tongueFight([{ id: 'presa', kind: 'quiumba', x: 210, width: 36, height: 44, hp: 36 }]);
+  captureFirst(sim);
+  for (const weapon of ['foice', 'daga', 'lingua']) {
+    step(sim, { swap: true });
+    assert.equal(sim.player.weapon, weapon);
+    assert.equal(sim.player.grabbedEnemyId, null);
+    advance(sim, 10);
+  }
+  assert.notEqual(sim.enemies[0].state, 'grabbed');
+});
+
+test('Demônio adapts the next choice to evasion and distance without retargeting a telegraph', () => {
+  const makeDemon = (x) => createSimulation({
+    enemies: [{ id: 'demonio-da-fenda', kind: 'demonio', x, width: 50, height: 72, hp: 70 }],
+  });
+  const evasions = makeDemon(200);
+  const [reader] = evasions.enemies;
+  Object.assign(reader, { phase: 2, pattern: 1, dodgeReads: 2 });
+  step(evasions);
+  assert.equal(reader.attackId, 'demon-sweep');
+  assert.equal(reader.dodgeReads, 0);
+  reader.x = 290;
+  step(evasions);
+  assert.equal(reader.attackId, 'demon-sweep');
+  assert.equal(reader.state, 'telegraph');
+
+  const spacing = makeDemon(238);
+  const [spacer] = spacing.enemies;
+  Object.assign(spacer, { phase: 2, pattern: 2 });
+  step(spacing);
+  assert.equal(spacer.attackId, 'demon-pounce');
+});
+
+test('mastery raises only the weapon with a new technique, persists and does not turn it into a charge', () => {
+  const sim = createSimulation({
+    player: { weapon: 'foice', mastery: { foice: 16, daga: 40 } },
+    enemies: [{ id: 'alvo', kind: 'guardiao', x: 164, width: 44, height: 70, hp: 200 }],
+  });
+  sim.enemies[0].cooldown = 160;
+  step(sim, { attack: true });
+  advance(sim, ATTACKS['f-01'].startup);
+  assert.ok(sim.events.some(event => event.type === 'mastery-level' && event.weapon === 'foice'));
+  assert.equal(sim.player.mastery.foice, 18);
+  assert.equal(sim.player.mastery.daga, 40);
+  advance(sim, 32);
+  step(sim, { attack: true });
+  advance(sim, 24);
+  assert.equal(sim.player.mastery.foice, 18);
+  const persisted = createSimulation({ player: { weapon: 'daga', mastery: sim.player.mastery } });
+  step(persisted, { attack: true });
+  assert.equal(masteryLevel(persisted.player.mastery.daga), 3);
+  assert.equal(persisted.player.attackPower, 1.08);
+  assert.equal(persisted.player.charged, false);
 });

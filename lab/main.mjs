@@ -23,6 +23,7 @@ const hud = {
   speaker: document.querySelector('#speaker'),
   line: document.querySelector('#line'),
   passageChoice: document.querySelector('#passage-choice'),
+  tongueControls: document.querySelector('#tongue-controls'),
 };
 
 function showLife(text, bar, value, maximum) {
@@ -33,9 +34,11 @@ function showLife(text, bar, value, maximum) {
   bar.value = value;
 }
 
-function showHud({ weapon, hp, maxHp, enemyKind, enemyName: label, enemyHp, enemyMaxHp, combo, style, guard, message, outcome, journey }) {
-  const weaponName = weapon === 'daga' ? 'Daga' : 'Foice';
-  const enemyName = label || ({ guardiao: 'Guardião', quiumba: 'Quiumba', sombra: 'Sombra', golem: 'Vigia de pedra' }[enemyKind] ?? 'Sem ameaça');
+function showHud({ weapon, mastery, hp, maxHp, enemyKind, enemyName: label, enemyHp, enemyMaxHp, combo, style, guard, message, outcome, journey }) {
+  const name = weapon === 'lingua' ? 'Língua-chicote' : weapon === 'daga' ? 'Daga' : 'Foice';
+  const weaponName = `${name} · Nv. ${mastery}`;
+  const enemyName = label || ({ guardiao: 'Guardião', quiumba: 'Quiumba', sombra: 'Sombra',
+    golem: 'Vigia de pedra', demonio: 'Demônio da Fenda' }[enemyKind] ?? 'Sem ameaça');
   if (hud.weapon.textContent !== weaponName) hud.weapon.textContent = weaponName;
   if (hud.enemy.textContent !== enemyName) hud.enemy.textContent = enemyName;
   showLife(hud.playerHp, hud.playerLife, hp, maxHp);
@@ -44,7 +47,7 @@ function showHud({ weapon, hp, maxHp, enemyKind, enemyName: label, enemyHp, enem
   if (hud.combo.textContent !== comboLabel) hud.combo.textContent = comboLabel;
   const styleLabel = `Estilo ${style.rank} · ${style.score} · Máx. ${style.bestRank}`;
   if (hud.style.textContent !== styleLabel) hud.style.textContent = styleLabel;
-  const guardLabel = guard === 'open' ? 'Guarda aberta' : guard === 'closed' ? 'Guarda fechada' : '';
+  const guardLabel = guard === 'yield' ? 'Rendido' : guard === 'open' ? 'Guarda aberta' : guard === 'closed' ? 'Guarda fechada' : '';
   if (hud.guard.textContent !== guardLabel) hud.guard.textContent = guardLabel;
 
   const notice = outcome === 'won' ? 'Treino concluído'
@@ -54,6 +57,7 @@ function showHud({ weapon, hp, maxHp, enemyKind, enemyName: label, enemyHp, enem
   hud.notice.dataset.outcome = outcome;
 
   if (journey) {
+    hud.tongueControls.hidden = !journey.tongueUnlocked;
     if (hud.room.textContent !== journey.roomName) hud.room.textContent = journey.roomName;
     const progress = `Memórias ${journey.secrets}/${journey.secretTotal}`;
     if (hud.progress.textContent !== progress) hud.progress.textContent = progress;

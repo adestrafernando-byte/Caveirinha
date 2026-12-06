@@ -1,0 +1,115 @@
+{
+  "demonio": {
+    "pivot": [
+      0.2692307692307692,
+      0.8035714285714286
+    ],
+    "scale": 1,
+    "clips": {
+      "idle": {
+        "frames": [
+          "demonio-idle"
+        ]
+      },
+      "walk": {
+        "frames": [
+          "demonio-walk",
+          "demonio-recover"
+        ],
+        "ticks": [
+          7,
+          7
+        ],
+        "loop": true
+      },
+      "hurt": {
+        "frames": [
+          "demonio-hurt",
+          "demonio-recover"
+        ],
+        "ticks": [
+          6,
+          8
+        ]
+      },
+      "airborne": {
+        "frames": [
+          "demonio-hurt"
+        ]
+      },
+      "yield": {
+        "frames": [
+          "demonio-yield"
+        ]
+      },
+      "recover": {
+        "frames": [
+          "demonio-retract",
+          "demonio-recover",
+          "demonio-idle"
+        ],
+        "ticks": [
+          9,
+          10,
+          12
+        ]
+      },
+      "demon-lash:telegraph": {
+        "frames": [
+          "demonio-idle",
+          "demonio-lash-prepare"
+        ],
+        "ticks": [
+          4,
+          30
+        ]
+      },
+      "demon-lash:attack": {
+        "frames": [
+          "demonio-lash-contact"
+        ],
+        "ticks": [
+          7
+        ],
+        "includesSwing": true
+      },
+      "demon-pounce:telegraph": {
+        "frames": [
+          "demonio-idle",
+          "demonio-pounce-prepare"
+        ],
+        "ticks": [
+          4,
+          30
+        ]
+      },
+      "demon-pounce:attack": {
+        "frames": [
+          "demonio-pounce-contact"
+        ],
+        "ticks": [
+          10
+        ]
+      },
+      "demon-sweep:telegraph": {
+        "frames": [
+          "demonio-idle",
+          "demonio-sweep-prepare"
+        ],
+        "ticks": [
+          4,
+          30
+        ]
+      },
+      "demon-sweep:attack": {
+        "frames": [
+          "demonio-sweep-contact"
+        ],
+        "ticks": [
+          8
+        ],
+        "includesSwing": true
+      }
+    }
+  }
+}
