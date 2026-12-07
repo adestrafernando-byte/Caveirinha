@@ -56,6 +56,7 @@ THE SOFTWARE.
           <div class="journey">
             <strong id="room-name">A Travessia</strong>
             <small id="journey-progress"></small>
+            <small id="spirit-alignment" hidden></small>
             <small id="combat-style"></small>
             <output id="combo" class="combo" aria-label="Combo atual" aria-live="off"></output>
           </div>
@@ -83,6 +84,7 @@ THE SOFTWARE.
           <div class="touch" role="group" aria-label="Controles de toque">
             <div class="direction" role="group" aria-label="Direção e modificadores de ataque">
               <button type="button" data-action="interact">Usar</button>
+              <button type="button" data-action="bafo" id="bafo-touch" hidden>Bafo</button>
               <button type="button" data-action="up" aria-label="Preparar ataque ascendente">
                 <span aria-hidden="true">↑</span><small>Elevar</small>
               </button>
@@ -103,6 +105,11 @@ THE SOFTWARE.
           </div>
         </div>
       </section>
+      <dialog id="spirit-choice" class="spirit-choice" aria-labelledby="spirit-title" aria-describedby="spirit-text">
+        <h2 id="spirit-title"></h2>
+        <p id="spirit-text"></p>
+        <div id="spirit-options"></div>
+      </dialog>
       <footer class="control-guide" aria-label="Guia de controles">
         <div class="keys">
           <span><kbd>A</kbd><kbd>D</kbd> Mover</span>
@@ -117,6 +124,7 @@ THE SOFTWARE.
         <details class="techniques">
           <summary>Golpes direcionais</summary>
           <p id="tongue-controls" hidden>Língua-chicote · Forte captura um inimigo leve e Forte novamente arremessa. Elevar e Mergulho mudam a direção dos ataques.</p>
+          <p id="bafo-help" hidden>Use B ou Bafo para lançar o Bafo de Dendê. Espere a recarga entre golpes.</p>
           <p>Acerte e troque de arma durante a recuperação para encadear. A Chama da Passagem libera a esquiva aérea.</p>
           <p class="keys">Com a foice, use <kbd>W</kbd> + <kbd>J</kbd> no chão para lançar e <kbd>S</kbd> + <kbd>J</kbd> no ar para mergulhar.</p>
           <p class="touch-hint">Com a foice, combine Elevar e Ataque no chão ou Mergulho e Ataque no ar.</p>

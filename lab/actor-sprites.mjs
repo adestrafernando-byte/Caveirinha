@@ -1,12 +1,13 @@
 import { DODGE_TICKS } from './simulation.mjs';
 
-const originalAssets = import.meta.glob('./assets/originals/{actors.webp,actors.json,clips.json,motion*,response*,scenes*,gait*,v4-scythe*,v6-*}', {
+const originalAssets = import.meta.glob('./assets/originals/{actors.webp,actors.json,clips.json,motion*,response*,scenes*,gait*,v4-scythe*,v6-*,v7-spirits*}', {
   eager: true,
   query: '?url',
   import: 'default',
 });
 
 const atlases = [
+  { image: 'v7-spirits.webp', atlas: 'v7-spirits.json', clips: 'v7-spirits-clips.json', key: 'v7-spirits' },
   { image: 'v6-demon.webp', atlas: 'v6-demon.json', clips: 'v6-demon-clips.json', key: 'v6-demon' },
   { image: 'v6-whip.webp', atlas: 'v6-whip.json', clips: 'v6-whip-clips.json', key: 'v6-whip' },
   { image: 'v4-scythe.webp', atlas: 'v4-scythe.json', clips: 'v4-scythe-clips.json', key: 'original-v4-scythe' },

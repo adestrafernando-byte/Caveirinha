@@ -3,6 +3,8 @@ import { inputWindow, isAirStrike, nextWeapon, transferStrike } from './combat-r
 // Deterministic 60 Hz simulation independent of the renderer.
 export const STEP_MS = 1000 / 60
 export const DODGE_TICKS = 19
+export const BAFO_ATTACK_ID = 'b-01'
+export const BAFO_COOLDOWN_TICKS = 180
 
 export const ARENA = {
   width: 960,
@@ -117,6 +119,10 @@ export const ATTACKS = {
     name: 'Contra de língua', startup: 6, active: 4, recovery: 12, damage: 15,
     reach: 143, top: -48, bottom: 5, recoil: 3.2, counter: true, weight: 'medium',
   },
+  [BAFO_ATTACK_ID]: {
+    name: 'Bafo', startup: 10, active: 7, recovery: 13, damage: 7,
+    reach: 96, top: -55, bottom: 2, recoil: 5.1, weight: 'medium', breath: true,
+  },
 }
 
 export const WEAPONS = {
@@ -181,7 +187,7 @@ const ENEMY_MOVES = {
 const TONGUE_HOLD_TICKS = 90
 const MINOR_FOES = new Set(['quiumba', 'sombra'])
 
-const bufferedActions = ['jump', 'attack', 'heavy', 'dodge', 'guard', 'swap']
+const bufferedActions = ['jump', 'attack', 'heavy', 'dodge', 'guard', 'swap', 'bafo']
 const approach = (value, target, amount) =>
   value + Math.sign(target - value) * Math.min(Math.abs(target - value), amount)
 const limit = (value, min, max) => Math.max(min, Math.min(max, value))
@@ -272,6 +278,9 @@ export function createSimulation(options = {}) {
   const arena = { ...ARENA, ...geometry }
   const maxHp = progress.maxHp ?? 100
   const tongueUnlocked = Boolean(progress.tongueUnlocked)
+  const bafoUnlocked = Boolean(progress.bafoUnlocked)
+  const bafoCooldown = bafoUnlocked && Number.isFinite(progress.bafoCooldown)
+    ? limit(Math.floor(progress.bafoCooldown), 0, BAFO_COOLDOWN_TICKS) : 0
   const weapon = Object.hasOwn(WEAPONS, progress.weapon) && (progress.weapon !== 'lingua' || tongueUnlocked)
     ? progress.weapon : 'foice'
   return {
@@ -283,6 +292,7 @@ export function createSimulation(options = {}) {
       weapon, previousWeapon: weapon, combo: 0, comboTicks: 0, parryWindow: 0,
       canDoubleJump: progress.canDoubleJump ?? true, finisherTarget: null,
       tongueUnlocked, grabbedEnemyId: null, tongueHoldTicks: 0,
+      bafoUnlocked, bafoCooldown,
       mastery: initialMastery(progress.mastery),
       canAirDodge: progress.canAirDodge ?? !campaign, airDodge: false, airDodgeUsed: false,
       chargeTicks: 0, chargeRatio: 0, charged: false, attackPower: 1,
@@ -379,8 +389,9 @@ function collectInput(sim, input) {
   const { player } = sim
   for (const action of bufferedActions) {
     if (edge(sim, input, action)) {
+      if (action === 'bafo' && (!player.bafoUnlocked || player.bafoCooldown || player.grabbedEnemyId)) continue
       const move = player.state === 'attack' ? ATTACKS[player.attackId] : null
-      const window = move && inputWindow(player.attackId, move, action)
+      const window = action !== 'bafo' && move && inputWindow(player.attackId, move, action)
       const wait = window ? move.startup + move.active + window[0] - 1 - player.stateTick : 0
       sim.buffered[action] = {
         ticks: Math.max(MOTION.inputTicks, wait + 1),
@@ -391,7 +402,8 @@ function collectInput(sim, input) {
   }
   sim.previous = {
     jump: Boolean(input.jump), attack: Boolean(input.attack), dodge: Boolean(input.dodge),
-    heavy: Boolean(input.heavy), guard: Boolean(input.guard), swap: Boolean(input.swap), reset: Boolean(input.reset),
+    heavy: Boolean(input.heavy), guard: Boolean(input.guard), swap: Boolean(input.swap),
+    bafo: Boolean(input.bafo), reset: Boolean(input.reset),
   }
 }
 
@@ -423,7 +435,7 @@ function isFree(player) {
 function startAttack(player, id, power = 1) {
   setState(player, 'attack')
   player.attackId = id
-  player.attackPower = power * (1 + (masteryLevel(player.mastery[player.weapon]) - 1) * 0.04)
+  player.attackPower = ATTACKS[id].breath ? 1 : power * (1 + (masteryLevel(player.mastery[player.weapon]) - 1) * 0.04)
   player.charged = power > 1
   player.finisherTarget = null
   player.chargeTicks = 0
@@ -611,6 +623,10 @@ function updatePlayerState(sim, input, direction) {
   const player = sim.player
   if (player.invulnerable > 0) player.invulnerable -= 1
   if (player.counterTicks > 0) player.counterTicks -= 1
+  if (player.bafoCooldown > 0) {
+    player.bafoCooldown -= 1
+    if (!player.bafoCooldown) event(sim, 'bafo-ready', player, { attackId: BAFO_ATTACK_ID })
+  }
   if (player.comboTicks > 0) {
     player.comboTicks -= 1
     if (!player.comboTicks) player.combo = 0
@@ -678,6 +694,16 @@ function updatePlayerState(sim, input, direction) {
   const pursuit = activeMove?.launch && player.launchedTarget
   const canJump = free || (inWindow(recovery, activeMove?.jump) && (!activeMove.launch || pursuit))
   if (sim.buffered.jump && canJump && jump(sim, pursuit)) delete sim.buffered.jump
+
+  if (sim.buffered.bafo && isFree(player) && player.bafoUnlocked && !player.bafoCooldown
+    && !player.grabbedEnemyId) {
+    delete sim.buffered.bafo
+    delete sim.buffered.attack
+    delete sim.buffered.heavy
+    startAttack(player, BAFO_ATTACK_ID)
+    event(sim, 'bafo-start', player, { attackId: BAFO_ATTACK_ID })
+    return
+  }
 
   if (sim.buffered.heavy && (isFree(player) || inWindow(recovery, activeMove?.cancel))) {
     const command = sim.buffered.heavy
@@ -962,10 +988,12 @@ function damageEnemy(sim, enemy, move) {
   enemy.hp = Math.max(0, enemy.hp - damage)
   const launched = enemy.hp > 0 && MINOR_FOES.has(enemy.kind) && move.launch && enemy.grounded
   if (launched) player.launchedTarget = true
-  const reaction = launched ? 'launch' : move.finisher ? 'finish' : move.dive ? 'slam' : move.counter ? 'counter' : weight
+  const reaction = launched ? 'launch' : move.finisher ? 'finish' : move.dive ? 'slam'
+    : move.counter ? 'counter' : move.breath ? 'breath' : weight
   const pause = move.finisher || move.counter || player.charged ? 4 : weight === 'heavy' ? 3 : 2
   sim.hitstop = Math.max(sim.hitstop, pause)
-  if (awardStyle(sim, enemy, player.attackId, 4)) grantMastery(sim, 2)
+  if (move.breath) awardStyle(sim, enemy, 'bafo', 6, true)
+  else if (awardStyle(sim, enemy, player.attackId, 4)) grantMastery(sim, 2)
   if (!player.grounded || move.dive) awardStyle(sim, enemy, 'aerial', 5, true)
   if (player.charged && awardStyle(sim, enemy, 'charged', 7, true)) grantMastery(sim, 2)
   if (move.counter && awardStyle(sim, enemy, 'counter', 7, true)) grantMastery(sim, 2)
@@ -1016,6 +1044,7 @@ function damageEnemy(sim, enemy, move) {
     }
     return
   }
+  if (move.breath && !MINOR_FOES.has(enemy.kind)) return
   if (enemy.kind === 'golem' && weight !== 'heavy' && !player.charged && !move.counter
     && (enemy.state === 'telegraph' || enemy.state === 'attack')) return
   setState(enemy, 'hurt')
@@ -1034,6 +1063,15 @@ function damageEnemy(sim, enemy, move) {
   }
 }
 
+function inBafoCone(player, enemy, move) {
+  const front = (enemy.x - player.x) * player.facing + enemy.w / 2
+  if (front < 8) return false
+  const expansion = limit(front / move.reach, 0, 1)
+  const middle = player.y - 33 + (player.grounded ? 0 : expansion * 12)
+  const halfHeight = 7 + expansion * 15
+  return enemy.y > middle - halfHeight && enemy.y - enemy.h < middle + halfHeight
+}
+
 function resolvePlayerAttack(sim, previousX, landed) {
   const { player } = sim
   if (player.state !== 'attack') return
@@ -1044,6 +1082,10 @@ function resolvePlayerAttack(sim, previousX, landed) {
   if ((active || diveContact) && !player.forcedRecovery) {
     if (player.stateTick === move.startup || (diveContact && player.stateTick < move.startup)) {
       event(sim, 'swing', player, { attackId: player.attackId, weight: move.weight ?? 'light', charged: player.charged })
+      if (move.breath) {
+        player.bafoCooldown = BAFO_COOLDOWN_TICKS
+        event(sim, 'bafo-fired', player, { attackId: player.attackId, cooldown: player.bafoCooldown })
+      }
     }
     player.attackBox = hitBox(player, move, previousX)
     if (move.throw) {
@@ -1054,7 +1096,8 @@ function resolvePlayerAttack(sim, previousX, landed) {
       if (move.finisher && enemy.id !== player.finisherTarget) continue
       const capturedFinisher = move.finisher && player.grabbedEnemyId === enemy.id
       if (enemy.hp && !player.attackHits.has(enemy.id)
-        && (capturedFinisher || overlaps(player.attackBox, bodyBox(enemy)))) {
+        && (capturedFinisher || overlaps(player.attackBox, bodyBox(enemy)))
+        && (!move.breath || inBafoCone(player, enemy, move))) {
         damageEnemy(sim, enemy, move)
       }
     }

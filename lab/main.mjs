@@ -24,7 +24,38 @@ const hud = {
   line: document.querySelector('#line'),
   passageChoice: document.querySelector('#passage-choice'),
   tongueControls: document.querySelector('#tongue-controls'),
+  alignment: document.querySelector('#spirit-alignment'),
+  bafo: document.querySelector('#bafo-touch'),
+  bafoHelp: document.querySelector('#bafo-help'),
 };
+const choiceDialog = document.querySelector('#spirit-choice');
+const choiceTitle = document.querySelector('#spirit-title');
+const choiceText = document.querySelector('#spirit-text');
+const choiceOptions = document.querySelector('#spirit-options');
+let choiceSignature = '';
+
+function showSpiritChoice(choice) {
+  const signature = choice ? JSON.stringify(choice) : '';
+  if (signature === choiceSignature) return;
+  choiceSignature = signature;
+  input.suspend(Boolean(choice));
+  if (!choice) {
+    if (choiceDialog.open) choiceDialog.close();
+    return;
+  }
+  choiceTitle.textContent = choice.title;
+  choiceText.textContent = choice.text;
+  choiceOptions.replaceChildren(...choice.options.map(option => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = option.label;
+    button.dataset.spiritOption = option.id;
+    return button;
+  }));
+  if (!choiceDialog.open) choiceDialog.showModal();
+  if (choice.stage === 'confirm') choiceOptions.lastElementChild?.focus();
+  else choiceOptions.querySelector('button')?.focus();
+}
 
 function showLife(text, bar, value, maximum) {
   const fraction = `${value}/${maximum}`;
@@ -34,7 +65,7 @@ function showLife(text, bar, value, maximum) {
   bar.value = value;
 }
 
-function showHud({ weapon, mastery, hp, maxHp, enemyKind, enemyName: label, enemyHp, enemyMaxHp, combo, style, guard, message, outcome, journey }) {
+function showHud({ weapon, mastery, bafoCharging, hp, maxHp, enemyKind, enemyName: label, enemyHp, enemyMaxHp, combo, style, guard, message, outcome, journey }) {
   const name = weapon === 'lingua' ? 'Língua-chicote' : weapon === 'daga' ? 'Daga' : 'Foice';
   const weaponName = `${name} · Nv. ${mastery}`;
   const enemyName = label || ({ guardiao: 'Guardião', quiumba: 'Quiumba', sombra: 'Sombra',
@@ -57,6 +88,16 @@ function showHud({ weapon, mastery, hp, maxHp, enemyKind, enemyName: label, enem
   hud.notice.dataset.outcome = outcome;
 
   if (journey) {
+    showSpiritChoice(journey.spiritChoice);
+    const alignment = journey.spiritAlignment;
+    hud.alignment.hidden = !alignment || (!alignment.score && !alignment.sereneCount && !alignment.resolvedCount);
+    if (alignment) {
+      const label = alignment.score ? `${alignment.label} · ${Math.abs(alignment.score)}` : alignment.label;
+      if (hud.alignment.textContent !== label) hud.alignment.textContent = label;
+    }
+    hud.bafo.hidden = !journey.bafoUnlocked;
+    hud.bafoHelp.hidden = !journey.bafoUnlocked;
+    hud.bafo.disabled = Boolean(bafoCharging);
     hud.tongueControls.hidden = !journey.tongueUnlocked;
     if (hud.room.textContent !== journey.roomName) hud.room.textContent = journey.roomName;
     const progress = `Memórias ${journey.secrets}/${journey.secretTotal}`;
@@ -94,6 +135,18 @@ const game = new Phaser.Game({
       instance.events.on('arena:hud', showHud);
     },
   },
+});
+
+choiceOptions.addEventListener('click', (event) => {
+  const option = event.target.closest('button[data-spirit-option]');
+  if (option) game.scene.getScene('arena').chooseSpirit(option.dataset.spiritOption);
+});
+choiceDialog.addEventListener('cancel', event => {
+  event.preventDefault();
+  choiceOptions.lastElementChild?.click();
+});
+choiceDialog.addEventListener('keydown', event => {
+  if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault();
 });
 
 if (import.meta.env.DEV) window.__lab = { game, input };

@@ -6,7 +6,7 @@ const bindings = {
   Space: 'jump', KeyJ: 'attack', KeyK: 'guard',
   KeyL: 'dodge', ShiftLeft: 'dodge', ShiftRight: 'dodge',
   KeyQ: 'swap', KeyR: 'reset',
-  KeyH: 'heavy', KeyE: 'interact',
+  KeyH: 'heavy', KeyE: 'interact', KeyB: 'bafo',
 };
 
 const horizontal = new Set(['left', 'right']);
@@ -20,6 +20,7 @@ export function createInput(root) {
   const buttons = [...root.querySelectorAll('[data-action]')];
   const direction = root.querySelector('.direction');
   const heldActions = new Set();
+  let suspended = false;
 
   function held(action) {
     return heldActions.has(action);
@@ -69,6 +70,7 @@ export function createInput(root) {
   }
 
   window.addEventListener('keydown', event => {
+    if (suspended) return;
     const action = bindings[event.code];
     if (!action || event.altKey || event.metaKey || event.ctrlKey) return;
     if (event.code === 'Space' && event.target instanceof HTMLButtonElement) return;
@@ -97,6 +99,7 @@ export function createInput(root) {
   for (const button of buttons) {
     const action = button.dataset.action;
     button.addEventListener('pointerdown', event => {
+      if (suspended) return;
       if (event.button !== 0 && event.pointerType === 'mouse') return;
       event.preventDefault();
       if (!held(action)) taps.add(action);
@@ -107,12 +110,16 @@ export function createInput(root) {
     });
     button.addEventListener('contextmenu', event => event.preventDefault());
     button.addEventListener('click', event => {
-      if (event.detail === 0) taps.add(action);
+      if (!suspended && event.detail === 0) taps.add(action);
     });
   }
 
   return {
     reset,
+    suspend(value) {
+      if (value !== suspended) reset();
+      suspended = value;
+    },
     sample() {
       const input = Object.fromEntries(actions.map(action => [action, held(action) || taps.has(action)]));
       input.pressed = Object.fromEntries([...taps].map(action => [action, true]));

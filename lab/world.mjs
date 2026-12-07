@@ -1,4 +1,7 @@
 // Room progression is independent of presentation and the combat clock.
+import { applySpiritOption, moveSpiritActors, moveSpiritRoute, readSpiritProgress,
+  spiritAlignment, spiritMarkers, visibleSpiritActors, visitSpiritMarker } from './spirit-quests.mjs';
+
 const FLOOR = 448;
 const LEFT_EDGE = 51;
 const RIGHT_EDGE = 909;
@@ -131,12 +134,12 @@ function readProgress(storage) {
 
 function save(world) {
   const { checkpoint, cleared, secrets, listened, guided, introSeen, flame, shortcut, completed,
-    tongueUnlocked, tongueSealOpen, mastery } = world;
+    tongueUnlocked, tongueSealOpen, mastery, spirits, bafoUnlocked } = world;
   try {
     world.storage?.setItem(SAVE_KEY, JSON.stringify({
       version: 1, checkpoint, cleared: [...cleared], secrets: [...secrets],
       listened: [...listened], guided: [...guided], introSeen, flame, shortcut, completed,
-      tongueUnlocked, tongueSealOpen, mastery,
+      tongueUnlocked, tongueSealOpen, mastery, spirits, bafoUnlocked,
     }));
   } catch {
     // A denied or full store does not block the active run.
@@ -158,6 +161,8 @@ export function createWorld(storage) {
     introSeen: !!saved.introSeen, flame: !!saved.flame, shortcut: !!saved.shortcut, completed: !!saved.completed,
     tongueUnlocked: saved.tongueUnlocked === true,
     tongueSealOpen: saved.tongueUnlocked === true && saved.tongueSealOpen === true,
+    bafoUnlocked: saved.bafoUnlocked === true,
+    spirits: readSpiritProgress(saved.spirits), spiritChoice: null, spiritPositions: {}, spiritSteps: {},
     mastery: {
       foice: readMastery(saved.mastery?.foice),
       daga: readMastery(saved.mastery?.daga),
@@ -212,8 +217,9 @@ export function worldMarkers(world) {
 
 function roomObjects(world) {
   const room = ROOMS[world.roomId];
-  if (!world.cleared.has(room.id)) return room.markers;
-  return [...room.markers, ...room.enemies.filter(enemy => Object.hasOwn(PASSAGES, enemy.id)).map(enemy =>
+  const markers = [...room.markers, ...spiritMarkers(world)];
+  if (!world.cleared.has(room.id)) return markers;
+  return [...markers, ...room.enemies.filter(enemy => Object.hasOwn(PASSAGES, enemy.id)).map(enemy =>
     marker(enemy.id, 'passage', enemy.x, 'Presença a encaminhar', enemy.y ?? FLOOR))];
 }
 
@@ -222,12 +228,17 @@ function notice(world, text) {
   world.noticeUntil = world.now + 145;
 }
 
-function enter(world, roomId, spawnX, heal = false) {
+function enter(world, roomId, spawnX, heal = false, exitX) {
+  const from = world.roomId;
   world.roomId = roomId;
   world.spawnX = spawnX;
   world.target = null;
   world.dialogueScene = null;
   world.dialogue = null;
+  world.spiritChoice = null;
+  const { changed, waiting } = moveSpiritRoute(world, from, roomId, spawnX, exitX);
+  if (changed) save(world);
+  if (waiting) notice(world, waiting);
   return { room: worldRoom(world), spawnX, heal };
 }
 
@@ -316,11 +327,31 @@ function useItem(world, sim, item) {
     notice(world, world.tongueUnlocked ? 'Equipe a língua e alcance a argola com um ataque.'
       : 'O demônio controla a única arma que alcança a argola.');
     return;
+  } else if (item.type === 'bafo-unlock') {
+    world.bafoUnlocked = true;
+    sim.player.bafoUnlocked = true;
+    notice(world, 'Bafo de Dendê aprendido. Use o sopro para atingir à distância.');
+  } else if (item.type.startsWith('spirit-')) {
+    const message = visitSpiritMarker(world, item);
+    if (message) notice(world, message);
+    return;
   } else if (item.type === 'memory' || item.type === 'passage') {
     startDialogue(world, item.id);
     return;
   }
   save(world);
+}
+
+export function chooseSpiritOption(world, id) {
+  const result = applySpiritOption(world, id);
+  if (!result) return false;
+  if (result.notice) notice(world, result.notice);
+  if (result.changed) save(world);
+  return true;
+}
+
+export function worldSpiritActors(world) {
+  return visibleSpiritActors(world);
 }
 
 function updateRift(world, sim) {
@@ -357,6 +388,7 @@ export function stepWorld(world, sim, input = {}) {
   world.resetHeld = !!input.reset;
   world.downHeld = !!input.down;
   if (pressReset) return respawn(world);
+  if (world.spiritChoice) return;
 
   if (world.dialogue) {
     if (pressDown && Object.hasOwn(PASSAGES, world.dialogueScene)) {
@@ -379,6 +411,7 @@ export function stepWorld(world, sim, input = {}) {
     return;
   }
 
+  moveSpiritActors(world, sim);
   world.target = nearestItem(world, sim.player);
   if (pressInteract && world.target) return useItem(world, sim, world.target);
   const side = sim.player.x <= LEFT_EDGE && input.left ? 'left'
@@ -391,7 +424,7 @@ export function stepWorld(world, sim, input = {}) {
   }
   const destination = room.exits[side];
   const spawnX = room.id === RIFT_ROOM && destination === 'cruzeiro' ? RIFT_ENTRANCE : side === 'left' ? 864 : 96;
-  return enter(world, destination, spawnX);
+  return enter(world, destination, spawnX, false, side === 'left' ? LEFT_EDGE : RIGHT_EDGE);
 }
 
 export function worldHud(world) {
@@ -414,6 +447,11 @@ export function worldHud(world) {
   else if (target?.type === 'secret') prompt = 'Revelar memória com o Gato';
   else if (target?.type === 'memory') prompt = 'Escutar com o Gato';
   else if (target?.type === 'passage') prompt = 'Encaminhar a presença';
+  else if (target?.type === 'spirit-npc') prompt = `Conversar com ${target.label}`;
+  else if (target?.type === 'spirit-memory') prompt = `Examinar ${target.label.toLowerCase()}`;
+  else if (target?.type === 'spirit-field') prompt = 'Conversar no campo';
+  else if (target?.type === 'spirit-contemplation') prompt = 'Contemplar no Cruzeiro';
+  else if (target?.type === 'bafo-unlock') prompt = 'Aprender Bafo de Dendê';
   else if (target?.type === 'rift') prompt = 'Explorar a Fenda da Língua';
   else if (target?.type === 'tongue-seal') prompt = 'Examinar a trava';
   else if (target?.type === 'gate') prompt = 'Acompanhar a entrega';
@@ -431,6 +469,7 @@ export function worldHud(world) {
     guided: world.guided.size, listened: world.listened.size,
     escort: world.introSeen && !world.completed && ![FIRST_ROOM, 'arena', RIFT_ROOM, CHAMBER_ROOM].includes(world.roomId),
     tongueUnlocked: world.tongueUnlocked, tongueSealOpen: world.tongueSealOpen,
+    bafoUnlocked: world.bafoUnlocked, spiritChoice: world.spiritChoice, spiritAlignment: spiritAlignment(world),
     gateOpen: world.completed || !!world.dialogue?.crossesGate,
   };
 }

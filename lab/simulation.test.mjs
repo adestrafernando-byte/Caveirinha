@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ARENA, ATTACKS, DODGE_TICKS, WEAPONS, createSimulation, masteryLevel, step } from './simulation.mjs';
+import {
+  ARENA, ATTACKS, BAFO_ATTACK_ID, BAFO_COOLDOWN_TICKS, DODGE_TICKS, WEAPONS,
+  createSimulation, masteryLevel, step,
+} from './simulation.mjs';
 
 function advance(sim, frames, input = {}) {
   for (let frame = 0; frame < frames; frame += 1) step(sim, input);
@@ -637,4 +640,84 @@ test('mastery raises only the weapon with a new technique, persists and does not
   assert.equal(masteryLevel(persisted.player.mastery.daga), 3);
   assert.equal(persisted.player.attackPower, 1.08);
   assert.equal(persisted.player.charged, false);
+});
+
+test('Bafo is unlocked independently and hits the forward cone once without advancing weapon mastery', () => {
+  const sim = createSimulation({
+    campaign: true, player: { weapon: 'daga', mastery: { daga: 40 } },
+    arena: { platforms: [{ x: 140, y: 330, width: 100, height: 14 }] },
+    enemies: [
+      { id: 'frente', kind: 'quiumba', x: 179, width: 36, height: 44, hp: 32 },
+      { id: 'atrás', kind: 'quiumba', x: 88, width: 36, height: 44, hp: 32 },
+      { id: 'acima', kind: 'sombra', x: 180, y: 330, width: 36, height: 45, hp: 32 },
+    ],
+  });
+  for (const enemy of sim.enemies) enemy.cooldown = 300;
+  step(sim, { bafo: true });
+  assert.equal(sim.player.attackId, null);
+  step(sim);
+  sim.player.bafoUnlocked = true;
+  step(sim, { bafo: true });
+  assert.equal(sim.player.attackId, BAFO_ATTACK_ID);
+  assert.equal(sim.player.bafoCooldown, 0);
+  const events = [];
+  for (let tick = 0; tick < 40; tick++) {
+    step(sim, { bafo: true });
+    events.push(...sim.events);
+  }
+  assert.equal(events.filter(event => event.type === 'bafo-fired').length, 1);
+  const hits = events.filter(event => event.type === 'hit' && event.attackId === BAFO_ATTACK_ID);
+  assert.deepEqual(hits.map(({ id, reaction, damage }) => [id, reaction, damage]), [['frente', 'breath', 7]]);
+  assert.ok(sim.enemies[0].x > 179);
+  assert.equal(sim.player.weapon, 'daga');
+  assert.equal(sim.player.mastery.daga, 40);
+});
+
+test('guarded Golem blocks Bafo and its cooldown cannot be bypassed by repeating the command', () => {
+  const sim = createSimulation({
+    player: { bafoUnlocked: true },
+    enemies: [{ id: 'vigia', kind: 'golem', x: 166, width: 54, height: 76, hp: 90 }],
+  });
+  sim.enemies[0].cooldown = 600;
+  step(sim, { bafo: true });
+  advance(sim, ATTACKS[BAFO_ATTACK_ID].startup);
+  assert.ok(sim.events.some(event => event.type === 'guard-clash' && event.attackId === BAFO_ATTACK_ID));
+  assert.equal(sim.enemies[0].hp, 90);
+  assert.equal(sim.enemies[0].guardOpenTicks, 0);
+  assert.equal(sim.player.bafoCooldown, BAFO_COOLDOWN_TICKS);
+  advance(sim, 45);
+  step(sim, { bafo: true });
+  assert.equal(sim.player.attackId, null);
+  advance(sim, sim.player.bafoCooldown);
+  assert.ok(sim.events.some(event => event.type === 'bafo-ready'));
+  step(sim, { bafo: true });
+  assert.equal(sim.player.attackId, BAFO_ATTACK_ID);
+});
+
+test('an interrupted Bafo spends no cooldown and Bafo cannot affect a captive', () => {
+  const sim = createSimulation({ player: { bafoUnlocked: true } });
+  const enemy = sim.enemies[0];
+  Object.assign(enemy, { x: 160, attackId: 'q-lunge', state: 'telegraph', stateTick: 24, facing: -1 });
+  step(sim, { bafo: true });
+  step(sim);
+  assert.equal(sim.player.state, 'hurt');
+  assert.equal(sim.player.bafoCooldown, 0);
+  assert.ok(!sim.events.some(event => event.type === 'bafo-fired'));
+
+  const tongue = tongueFight([{ id: 'presa', kind: 'quiumba', x: 202, width: 36, height: 44, hp: 32 }]);
+  tongue.player.bafoUnlocked = true;
+  captureFirst(tongue);
+  step(tongue, { bafo: true });
+  assert.equal(tongue.player.attackId, null);
+  assert.equal(tongue.player.grabbedEnemyId, 'presa');
+});
+
+test('entering a room preserves the remaining Bafo cooldown within its valid limits', () => {
+  const sim = createSimulation({ player: { bafoUnlocked: true, bafoCooldown: 22.8 }, campaign: true, enemies: [] });
+  assert.equal(sim.player.bafoCooldown, 22);
+  step(sim, { bafo: true });
+  assert.equal(sim.player.attackId, null);
+  assert.equal(sim.player.bafoCooldown, 21);
+  const invalid = createSimulation({ player: { bafoUnlocked: true, bafoCooldown: Infinity } });
+  assert.equal(invalid.player.bafoCooldown, 0);
 });

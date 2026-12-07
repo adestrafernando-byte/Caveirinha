@@ -242,6 +242,9 @@ canvas { display: block; }
 .direction small { color: #e3cfb6; font-size: 0.6rem; }
 .direction [data-action="up"] { grid-area: 1 / 2; }
 .direction [data-action="interact"] { grid-area: 1 / 1; border-color: #a496c7; }
+.direction [data-action="bafo"] { grid-area: 1 / 3; border-color: #c99d69; }
+.direction [data-action="bafo"]:disabled { opacity: .55; }
+.direction [data-action="bafo"][hidden], .journey small[hidden] { display: none; }
 .direction [data-action="left"] { grid-area: 2 / 1; }
 .direction [data-action="down"] { grid-area: 2 / 2; }
 .direction [data-action="right"] { grid-area: 2 / 3; }
@@ -280,6 +283,21 @@ canvas { display: block; }
 .dialogue strong { color: #e6bf80; }
 .dialogue p { margin: 4px 0; line-height: 1.35; }
 .dialogue button { margin-top: 4px; min-height: 44px; }
+
+.spirit-choice {
+  width: min(32rem, calc(100% - 24px));
+  max-height: calc(100dvh - 24px);
+  padding: 16px;
+  border: 1px solid #b49870;
+  border-radius: 10px;
+  background: #171923;
+  color: #efe1c5;
+}
+.spirit-choice::backdrop { background: #0b0d14bd; }
+.spirit-choice h2 { margin: 0 0 8px; font: 600 1.18rem Georgia, serif; color: #e6bf80; }
+.spirit-choice p { margin: 0 0 12px; line-height: 1.45; }
+#spirit-options { display: flex; flex-wrap: wrap; gap: 8px; }
+#spirit-options button { flex: 1 1 auto; min-height: 48px; padding: 6px 12px; }
 
 .control-guide {
   display: flex;

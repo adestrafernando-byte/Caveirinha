@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ARENA, createSimulation } from './simulation.mjs';
-import { createWorld, ROOMS, stepWorld, worldHud, worldMarkers, worldRoom } from './world.mjs';
+import { chooseSpiritOption, createWorld, ROOMS, stepWorld, worldHud, worldMarkers, worldRoom,
+  worldSpiritActors } from './world.mjs';
 
 function run() {
   const values = new Map();
@@ -25,6 +26,10 @@ function run() {
     sim.player.x = 919;
     return step({ right: true });
   };
+  const left = () => {
+    sim.player.x = 45;
+    return step({ left: true });
+  };
   const at = (type) => {
     const item = worldMarkers(world).find(marker => marker.type === type);
     sim.player.x = item.x;
@@ -32,8 +37,125 @@ function run() {
     return press();
   };
   const clear = () => { sim.cleared = true; step({}); };
-  return { world, storage, step, press, right, at, clear, simulation: () => sim };
+  return { world, storage, step, press, right, left, at, clear, simulation: () => sim };
 }
+
+function waitAtRun(run, x) {
+  const sim = run.simulation();
+  sim.player.x = x;
+  for (let i = 0; i < 230; i += 1) run.step({});
+}
+
+function beginCruzeiro(run) {
+  run.press(); run.press(); run.press();
+  run.right(); run.right();
+  run.at('checkpoint');
+}
+
+test('Celina can be heard, declined, researched and escorted separately from the combatants', () => {
+  const play = run();
+  const choose = id => chooseSpiritOption(play.world, id);
+  beginCruzeiro(play);
+  play.at('spirit-npc');
+  assert.equal(worldHud(play.world).spiritChoice.title, 'Celina');
+  assert.equal(choose('confirmar-dissipar'), false);
+  assert.equal(choose('recusar'), true);
+  assert.equal(play.world.spirits.quests.celina.approach, 'declined');
+  play.at('spirit-npc');
+  choose('investigar');
+  assert.equal(play.left().room.id, 'alameda');
+  play.at('spirit-memory');
+  choose('lembrar');
+  assert.equal(play.right().room.id, 'cruzeiro');
+  play.at('spirit-npc');
+  choose('acompanhar');
+  assert.equal(worldSpiritActors(play.world)[0].name, 'Celina');
+  assert.equal(play.left().room.id, 'alameda');
+  assert.equal(play.world.spirits.quests.celina.leg, 0);
+  play.right();
+  assert.ok(worldSpiritActors(play.world)[0].x > 200);
+  waitAtRun(play, 55);
+  assert.equal(play.left().room.id, 'alameda');
+  assert.equal(play.world.spirits.quests.celina.leg, 1);
+  play.simulation().enemies[0].hp = 0;
+  waitAtRun(play, 55);
+  assert.equal(play.left().room.id, 'oferenda');
+  assert.equal(play.world.spirits.quests.celina.leg, 2);
+  play.at('spirit-field');
+  assert.equal(worldHud(play.world).spiritChoice, null);
+  waitAtRun(play, 700);
+  play.at('spirit-field');
+  choose('dissipar');
+  assert.equal(createWorld(play.storage).spiritChoice, null);
+  assert.equal(createWorld(play.storage).spirits.quests.celina.result, null);
+  choose('cancelar-dissipar');
+  choose('neutro');
+  assert.equal(createWorld(play.storage).spirits.quests.celina.result, 'neutral');
+  assert.equal(worldHud(play.world).spiritAlignment.score, 0);
+  assert.equal(worldSpiritActors(play.world)[0].x, 700);
+  assert.equal(play.world.completed, false);
+});
+
+test('Abel can be escorted to the Fenda and back after the tongue seal is open', () => {
+  const play = run();
+  const choose = id => chooseSpiritOption(play.world, id);
+  beginCruzeiro(play);
+  play.world.tongueUnlocked = true;
+  play.world.tongueSealOpen = true;
+  play.at('rift');
+  assert.equal(play.right().room.id, 'camara-dos-ecos');
+  play.at('spirit-npc');
+  assert.equal(worldHud(play.world).spiritChoice.title, 'Abel');
+  choose('acompanhar');
+  waitAtRun(play, 55);
+  assert.equal(play.left().room.id, 'fenda-da-lingua');
+  play.at('spirit-memory');
+  choose('lembrar');
+  waitAtRun(play, 905);
+  assert.equal(play.right().room.id, 'camara-dos-ecos');
+  play.simulation().enemies[0].hp = 0;
+  waitAtRun(play, 805);
+  play.at('spirit-field');
+  choose('dissipar');
+  assert.equal(choose('confirmar-dissipar'), true);
+  assert.equal(choose('confirmar-dissipar'), false);
+  assert.equal(createWorld(play.storage).spirits.quests.abel.result, 'dissipated');
+  assert.equal(worldHud(play.world).spiritAlignment.score, -1);
+  assert.equal(worldSpiritActors(play.world).length, 0);
+});
+
+test('contemplation moves two equal results toward balance and preserves the outcomes', () => {
+  const values = new Map([['caveirinha-travessia-v1', JSON.stringify({ version: 1, checkpoint: 'cruzeiro', introSeen: true,
+    spirits: { quests: {
+      celina: { approach: 'escort', leg: 2, memory: true, result: 'light' },
+      abel: { approach: 'escort', leg: 2, memory: true, result: 'light' },
+    }, serene: ['not-a-quest'] } })]]);
+  const storage = { getItem: key => values.get(key), setItem: (key, value) => values.set(key, value) };
+  const world = createWorld(storage);
+  const sim = createSimulation({ enemies: [], spawnX: 120 });
+  assert.equal(worldHud(world).spiritAlignment.score, 2);
+  stepWorld(world, sim, { pressed: { interact: true } });
+  assert.equal(chooseSpiritOption(world, 'serenar'), true);
+  assert.equal(worldHud(world).spiritAlignment.score, 1);
+  stepWorld(world, sim, { pressed: { interact: true } });
+  assert.equal(chooseSpiritOption(world, 'serenar'), true);
+  const resumed = createWorld(storage);
+  assert.equal(worldHud(resumed).spiritAlignment.score, 0);
+  assert.equal(worldHud(resumed).spiritAlignment.sereneCount, 2);
+  assert.equal(resumed.spirits.quests.celina.result, 'light');
+  assert.equal(resumed.spirits.quests.abel.result, 'light');
+  assert.equal(worldMarkers(resumed).some(marker => marker.type === 'spirit-contemplation'), false);
+});
+
+test('Bafo unlocks independently from quest alignment and survives reloading', () => {
+  const play = run();
+  beginCruzeiro(play);
+  assert.equal(worldHud(play.world).bafoUnlocked, false);
+  play.at('bafo-unlock');
+  assert.equal(play.simulation().player.bafoUnlocked, true);
+  assert.equal(worldHud(createWorld(play.storage)).bafoUnlocked, true);
+  assert.equal(worldHud(play.world).spiritAlignment.score, 0);
+});
 
 test('weapon mastery round trips independently of the combat style', () => {
   const play = run();

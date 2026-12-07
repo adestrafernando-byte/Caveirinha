@@ -2,8 +2,9 @@ import Phaser from 'phaser';
 import { ARENA, ATTACKS, STEP_MS, createSimulation, masteryLevel, step } from './simulation.mjs';
 import { createScenery, preloadPilotScenery } from './scenery.mjs';
 import { createActorSprites, preloadActorSprites } from './actor-sprites.mjs';
-import { createWorld, stepWorld, worldHud, worldMarkers, worldRoom } from './world.mjs';
+import { chooseSpiritOption, createWorld, stepWorld, worldHud, worldMarkers, worldRoom, worldSpiritActors } from './world.mjs';
 import { createTongueTrajectory } from './tongue-trajectory.mjs';
+import { createSpiritAura } from './spirit-aura.mjs';
 
 const PALETTE = {
   ink: 0x0c1017,
@@ -50,6 +51,7 @@ const EVENT_LABELS = {
   'tongue-throw': 'Arremesso',
   'tongue-finish': 'Desfecho da língua',
   'mastery-level': 'Novo nível de maestria',
+  'bafo-ready': 'Bafo de Dendê pronto',
   'guard-break': 'Guarda quebrada · ataque agora',
   'guard-clash': 'Guarda fechada · Forte ou defesa perfeita',
   'perfect-dodge': 'Esquiva perfeita',
@@ -377,12 +379,23 @@ function guardSignal(paint, player) {
 function impact(paint, effect, reduced) {
   const { type, x, y, age, duration, facing, weapon, attackId, id } = effect;
   const fade = 1 - age / duration;
+  if (type === 'bafo-fired') {
+    const reach = ATTACKS['b-01']?.reach ?? 120;
+    const extent = reduced ? reach : reach * Math.min(1, 0.45 + age / 8);
+    polygon(paint, 0xcb662e, [x, y, x + facing * extent, y - 28, x + facing * extent, y + 18], fade * .46);
+    for (let i = 0; i < (reduced ? 1 : 5); i += 1) {
+      const drift = extent * (0.2 + i * 0.16);
+      circle(paint, i % 2 ? 0xe8883f : 0xffc46b, x + facing * drift,
+        y + Math.sin(i * 2 + age * .23) * (4 + i * 2), 6 + i * 2, fade * .7);
+    }
+    return;
+  }
   if (type === 'range') {
     line(paint, 0x86d3ee, 1, [x - facing * 9, y + 5, x, y, x - facing * 9, y - 5], fade * 0.64);
     return;
   }
   if (type === 'swing') {
-    if (attackId === 'boss-fissure' || attackId?.startsWith('l-') || attackId?.startsWith('demon-')) return;
+    if (attackId === 'boss-fissure' || attackId === 'b-01' || attackId?.startsWith('l-') || attackId?.startsWith('demon-')) return;
     const fromPlayer = id === 'player';
     const dagger = weapon === 'daga' || attackId?.startsWith('d-');
     const radius = fromPlayer ? (ATTACKS[attackId]?.reach ?? 55) * 0.74 : id.startsWith('guardiao') ? 82 : 34;
@@ -465,7 +478,8 @@ export class Arena extends Phaser.Scene {
     this.simulation = createSimulation({
       arena: this.geometry, enemies: room.enemies, spawnX: this.entry.spawnX ?? this.world.spawnX,
       player: { ...this.entry.player, canDoubleJump: this.world.flame, canAirDodge: this.world.flame,
-        tongueUnlocked: this.world.tongueUnlocked, mastery: this.world.mastery }, campaign: true,
+        tongueUnlocked: this.world.tongueUnlocked, mastery: this.world.mastery,
+        bafoUnlocked: this.world.bafoUnlocked }, campaign: true,
       style: this.entry.style,
     });
     this.inputAdapter = this.registry.get('inputAdapter');
@@ -495,6 +509,8 @@ export class Arena extends Phaser.Scene {
       ? this.add.image(736, ARENA.floor, 'dourado').setOrigin(.5, 1).setScale(.65).setDepth(-15).setVisible(false)
       : null;
     this.actorSprites = createActorSprites(this);
+    this.spiritAura = createSpiritAura(this);
+    this.spiritActors = new Map();
     this.resetCat();
     this.escort = {
       id: 'escort', kind: 'garota', x: this.simulation.player.x - 71, y: ARENA.floor,
@@ -536,17 +552,19 @@ export class Arena extends Phaser.Scene {
     if (this.remainder < STEP_MS) return;
     while (this.remainder >= STEP_MS) {
       const input = this.inputAdapter?.sample() ?? {};
-      const stepped = !this.world.dialogue && !input.reset;
+      const stepped = !this.world.dialogue && !this.world.spiritChoice && !input.reset;
       if (stepped) step(model, input);
       this.remainder -= STEP_MS;
       const change = stepWorld(this.world, model, input);
       model.player.canDoubleJump = this.world.flame;
       model.player.canAirDodge = this.world.flame;
+      model.player.bafoUnlocked = Boolean(this.world.bafoUnlocked);
       if (change?.room) {
         const { hp, maxHp, weapon } = model.player;
         this.scene.restart({
           world: this.world, spawnX: change.spawnX, style: model.style,
-          player: { hp: change.heal ? maxHp : Math.max(1, hp), maxHp, weapon },
+          player: { hp: change.heal ? maxHp : Math.max(1, hp), maxHp, weapon,
+            bafoCooldown: change.heal ? 0 : model.player.bafoCooldown },
         });
         return;
       }
@@ -678,7 +696,7 @@ export class Arena extends Phaser.Scene {
         : event.type === 'hurt' ? 0.010 : 0.003 + (event.damage ?? 8) * 0.00025;
       this.cameraImpulse = Math.max(this.cameraImpulse, amplitude);
     }
-    if (['swing', 'parry', 'guard', 'evade', 'hurt', 'defeat', 'hit', 'jump', 'land', 'dodge', 'phase'].includes(event.type)) {
+    if (['swing', 'parry', 'guard', 'evade', 'hurt', 'defeat', 'hit', 'jump', 'land', 'dodge', 'phase', 'bafo-fired'].includes(event.type)) {
       const actor = event.id === 'player' ? player : enemies.find(({ id }) => id === event.id);
       const floorCue = ['jump', 'land', 'dodge'].includes(event.type);
       if (this.effects.length >= (this.lowVisuals ? 10 : 22)) this.effects.shift();
@@ -717,6 +735,7 @@ export class Arena extends Phaser.Scene {
       'tongue-capture': [520, 210, 0.12, 'triangle', 0.025],
       'tongue-throw': [175, 70, 0.15, 'triangle', 0.042],
       'tongue-acquired': [297, 520, 0.26, 'sine', 0.037],
+      'bafo-fired': [145, 54, 0.19, 'triangle', 0.04],
       victory: [332, 497, 0.28, 'sine', 0.042],
     };
     const tone = tones[type];
@@ -763,6 +782,18 @@ export class Arena extends Phaser.Scene {
     if (this.catVisual) this.actorSprites.render(this.catVisual, tick);
     const journey = worldHud(this.world);
     this.gateArt?.setVisible(journey.gateOpen);
+    this.spiritAura.update(player, journey.spiritAlignment?.score ?? 0, this.visualTick, reduced, this.lowVisuals);
+    const spirits = worldSpiritActors(this.world, player);
+    for (const [id, spirit] of this.spiritActors) {
+      if (!spirits.some(actor => actor.id === id)) {
+        this.actorSprites.render({ ...spirit, state: 'dead' }, tick);
+        this.spiritActors.delete(id);
+      }
+    }
+    for (const spirit of spirits) {
+      this.actorSprites.render(spirit, this.visualTick);
+      this.spiritActors.set(spirit.id, spirit);
+    }
     this.actorSprites.render({ ...this.escort, state: journey.escort ? this.escort.state : 'dead' }, tick);
     const landingAge = this.visualTick - (this.landing?.born ?? -10);
     const landingPose = player.grounded && ['run', 'idle'].includes(player.state)
@@ -817,6 +848,10 @@ export class Arena extends Phaser.Scene {
     this.notice.setText(message).setVisible(Boolean(message));
   }
 
+  chooseSpirit(id) {
+    if (chooseSpiritOption(this.world, id)) this.publishHud();
+  }
+
   renderTongue(player, enemies) {
     const draw = (actor, box, target, warning, captive) => {
       const stroke = this.tongueStroke;
@@ -869,10 +904,15 @@ export class Arena extends Phaser.Scene {
       if (state === 'collected') continue;
       if (type === 'tongue-seal' && state === 'open') continue;
       const color = ['locked', 'closed'].includes(state) ? 0x9c6c71
-        : type === 'perception' ? 0xf2c88a : PALETTE.mint;
+        : type === 'perception' || type === 'bafo-unlock' ? 0xf2c88a : PALETTE.mint;
       if (type === 'tongue-seal' && state !== 'open') {
         paint.lineStyle(3, 0xd69264, 0.95).strokeCircle(x, y - 43, 9);
         line(paint, 0xdeb486, 2, [x - 7, y - 49, x, y - 64, x + 7, y - 49], 0.92);
+      } else if (type === 'spirit-field') {
+        line(paint, 0xf2dc9e, 2, [x - 15, y - 3, x - 11, y - 24, x, y - 32,
+          x + 11, y - 24, x + 15, y - 3], 0.9);
+      } else if (type === 'spirit-npc') {
+        circle(paint, PALETTE.bone, x, y - 67, 3, 0.82);
       } else if (type === 'exit' || type === 'gate' || type === 'rift') {
         rect(paint, PALETTE.ink, x - 10, y - 78, 20, 78, 0.55);
         rect(paint, color, x - 1, y - 72, 2, 52, 0.75);
@@ -911,6 +951,7 @@ export class Arena extends Phaser.Scene {
     const hud = {
       weapon: player.weapon,
       mastery: masteryLevel(player.mastery[player.weapon]),
+      bafoCharging: player.bafoCooldown > 0,
       hp: player.hp,
       maxHp: player.maxHp,
       enemyHp: enemy?.hp ?? 0,
