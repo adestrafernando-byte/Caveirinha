@@ -34,3 +34,7 @@ Em 07/12/2026, a partida iniciou com armazenamento vazio. O roteiro usou teclas 
 No mesmo percurso, o vestígio no Cruzeiro desbloqueou o Bafo de Dendê. O comando B acionou a técnica, a recarga foi observada em 179 ticks e voltou a zero. Um segundo B durante a recarga não reiniciou o contador. A foice continuou equipada e o alinhamento permaneceu Equilíbrio. Esse trecho verifica o controle e a disponibilidade, sem medir efeito contra inimigos.
 
 O vídeo `Caveirinha-V7-Celina-Bafo.mp4` é uma captura contínua sem áudio de 77,03 s em 1280 × 720, com 754 quadros fonte. Acompanham o vídeo um índice JSON e capturas. Luz é escolhida aos 44,8 s, restaurada após recarga aos 46,5 s e revertida até 54,8 s. O Bafo é acionado aos 69,1 s e volta a pronto aos 75,8 s. Nenhuma exceção JavaScript foi registrada na rota concluída. A duração descreve o roteiro dirigido, sem estimar o tempo de uma primeira sessão.
+
+## Rota principal
+
+Em outra sessão com save vazio, percorri a rota da Oferenda ao Portão sem aceitar as missões de Celina e Abel. A primeira tentativa morreu no Guardião. Na repetição, defendi as investidas aparáveis, recuei da fissura e usei golpes fortes na recuperação. O Portão registrou a entrega com 27 HP restantes, em 55,06 s, sem exceção JavaScript. O teste também verificou Chama, esquiva aérea, atalho nos dois sentidos e o bloqueio de golpes leves pelo Vigia. A evidência é `Caveirinha-V7-Rota-Principal.json`. O percurso dirigido não mede a experiência de um iniciante.
