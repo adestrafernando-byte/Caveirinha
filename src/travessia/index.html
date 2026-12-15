@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="pt-BR">
+  <meta charset="utf-8" />
+  <meta
+    name="viewport"
+    content="width=device-width,initial-scale=1,viewport-fit=cover"
+  />
+  <title>Exu Caveirinha e o Gato — A Travessia</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      touch-action: none;
+      user-select: none;
+    }
+    body {
+      margin: 0;
+      background: #080810;
+      color: #f2dbbb;
+      display: grid;
+      place-content: center;
+      height: 100dvh;
+      overflow: hidden;
+      font: 14px Georgia;
+    }
+    canvas {
+      width: min(100vw, 152dvh);
+      height: auto;
+      image-rendering: pixelated;
+      display: block;
+    }
+    nav {
+      display: flex;
+      justify-content: center;
+      gap: 5px;
+      padding: 4px;
+    }
+    button {
+      font: bold 13px Georgia;
+      border: 1px solid #77595a;
+      background: #221b2a;
+      color: #ffd99c;
+      min-width: 42px;
+      height: 40px;
+      border-radius: 6px;
+    }
+    button:active,
+    button.on {
+      color: #201429;
+      background: #fac884;
+    }
+    @media (pointer: coarse), (max-width: 900px) {
+      canvas {
+        width: min(100vw, calc((100dvh - 64px) * 1.78));
+        margin: auto;
+      }
+      nav {
+        width: 100vw;
+        gap: 1vw;
+      }
+      button {
+        height: 50px;
+        min-width: 0;
+        width: 9vw;
+        font-size: clamp(11px, 2vw, 15px);
+      }
+      button:nth-child(3) {
+        margin-left: auto;
+      }
+    }
+    @media (orientation: portrait) {
+      nav {
+        display: grid;
+        grid-template-columns: repeat(5, 18vw);
+        gap: 5px;
+      }
+      button {
+        width: 100%;
+      }
+    }
+  </style>
+  <main>
+    <canvas
+      width="420"
+      height="236"
+      aria-label="Cemitério da Travessia"
+    ></canvas>
+    <nav aria-label="Controles"></nav>
+  </main>
+  <script src="world.js"></script>
+  <script src="art.js"></script>
+  <script src="game.js"></script>
+</html>
